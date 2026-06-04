@@ -1,0 +1,436 @@
+WidGet file, version 1.1, created:  Fri Dec 30 08:09:05  2005
+Widget menubutton#4
+	other error {}
+	other tags {}
+	other level {}
+	other help {}
+	other master .frame#1
+	other pathname menubutton#4
+	configure menu m
+	other tabbing {}
+	other item_name menubutton#4
+	geometry row 1
+	other type menubutton
+	configure text Preferences
+	geometry column 4
+	other comments {}
+Widget button#2
+	other error {}
+	other tags {}
+	other level {}
+	other help {}
+	configure command {ActivateWidget %W}
+	other focus .widget.form.can.f.button#2,activebackground,entry
+	other master {}
+	other pathname button#2
+	other item_name button#2
+	other tabbing {}
+	geometry row 2
+	other type button
+	configure text button#2
+	geometry column 1
+	other comments {}
+Widget button#3
+	geometry row 5
+	other error {}
+	other type button
+	other master {}
+	configure text button#3
+	other pathname button#3
+	other tags {}
+	other level {}
+	other help {}
+	other comments {}
+	geometry column 1
+	configure command {ActivateWidget %W}
+	other tabbing {}
+	other item_name button#3
+Widget button#13
+	geometry row 5
+	other error {}
+	other type button
+	other master {}
+	configure text button#13
+	other pathname button#13
+	other tags {}
+	other level {}
+	other help {}
+	other comments {}
+	geometry column 4
+	configure command {ActivateWidget %W}
+	other tabbing {}
+	other item_name button#13
+Widget menubutton#7
+	other error {}
+	other tags {}
+	other level {}
+	other help {}
+	other master .frame#1
+	other pathname menubutton#7
+	configure menu m
+	other item_name menubutton#7
+	other tabbing {}
+	geometry row 1
+	other type menubutton
+	configure text Help
+	geometry column 6
+	other comments {}
+Widget button#4
+	other error {}
+	other tags {}
+	other level {}
+	other help {}
+	configure command {ActivateWidget %W}
+	other focus .widget.form.can.f.button#4,activebackground,entry
+	other master {}
+	other pathname button#4
+	other item_name button#4
+	other tabbing {}
+	geometry row 7
+	other type button
+	configure text button#4
+	geometry column 1
+	other comments {}
+Widget button#14
+	geometry row 6
+	other error {}
+	other type button
+	other master {}
+	configure text button#14
+	other pathname button#14
+	other tags {}
+	other level {}
+	other help {}
+	other comments {}
+	geometry column 1
+	configure command {ActivateWidget %W}
+	other tabbing {}
+	other item_name button#14
+Widget button#5
+	geometry row 5
+	other error {}
+	other type button
+	other master {}
+	configure text button#5
+	other pathname button#5
+	other tags {}
+	other level {}
+	other help {}
+	other comments {}
+	geometry column 3
+	configure command {ActivateWidget %W}
+	other tabbing {}
+	other item_name button#5
+Widget button#15
+	geometry row 7
+	other error {}
+	other type button
+	other master {}
+	configure text button#15
+	other pathname button#15
+	other tags {}
+	other level {}
+	other help {}
+	other comments {}
+	geometry column 2
+	configure command {ActivateWidget %W}
+	other tabbing {}
+	other item_name button#15
+Widget button#6
+	geometry row 3
+	other error {}
+	other type button
+	other master {}
+	configure text button#6
+	other pathname button#6
+	other tags {}
+	other level {}
+	other help {}
+	other comments {}
+	geometry column 1
+	configure command {ActivateWidget %W}
+	other tabbing {}
+	other item_name button#6
+Widget button#16
+	geometry row 6
+	other error {}
+	other type button
+	other master {}
+	configure text button#16
+	other pathname button#16
+	other tags {}
+	other level {}
+	other help {}
+	other comments {}
+	geometry column 3
+	configure command {ActivateWidget %W}
+	other tabbing {}
+	other item_name button#16
+Widget f
+	other generic_options {button {activebackground SystemButtonFace activeforeground SystemButtonText anchor center background SystemButtonFace bitmap {} borderwidth 2 command {} comments {} cursor {} default disabled disabledforeground SystemDisabledText error {- button configuration -} font {MS Sans Serif,8} foreground SystemButtonText height 0 help {} highlightbackground SystemButtonFace highlightcolor SystemWindowFrame highlightthickness 1 image {} item_name sample_button justify center level {} master {} padx 1 pady 1 pathname sample_button relief raised state normal tabbing {} tags {} takefocus {} text button textvariable {} type button underline -1 width 0 wraplength 0
+		} canvas {background SystemButtonFace borderwidth 0 closeenough 1.0 comments {} confine 1 cursor {} error {- canvas configuration -} height 265 help {} highlightbackground SystemButtonFace highlightcolor SystemWindowFrame highlightthickness 2 insertbackground SystemButtonText insertborderwidth 0 insertofftime 300 insertontime 600 insertwidth 2 item_name sample_canvas level {} master {} pathname sample_canvas relief flat scrollregion {} selectbackground SystemHighlight selectborderwidth 1 selectforeground SystemHighlightText tabbing {} tags {} takefocus {} type canvas width 378 xscrollcommand {} xscrollincrement 0 yscrollcommand {} yscrollincrement 0
+		} checkbutton {activebackground #ececec activeforeground Black anchor center background #AE00B200C300 bitmap {} borderwidth 2 command {} comments {} cursor {} disabledforeground #a3a3a3 error {- checkbutton configuration -} font {interface user,12} foreground #000000000000 height 0 help {} highlightbackground #AE00B200C300 highlightcolor Black highlightthickness 1 image {} indicatoron 1 item_name sample_checkbutton justify center level {} master {} offvalue 0 onvalue 1 padx 1 pady 1 pathname sample_checkbutton relief flat selectcolor #b03060 selectimage {} state normal tabbing {} tags {} takefocus {} text checkbutton textvariable {} type checkbutton underline -1 variable example_checkbutton width 0 wraplength 0
+		} entry {background #AE00B200C300 borderwidth 2 comments {} cursor xterm error {- entry configuration -} exportselection 1 font {interface user,12} foreground #000000000000 help {} highlightbackground #AE00B200C300 highlightcolor Black highlightthickness 1 insertbackground Black insertborderwidth 0 insertofftime 300 insertontime 600 insertwidth 2 item_name sample_entry justify left level {} master {} pathname sample_entry relief sunken selectbackground #c3c3c3 selectborderwidth 1 selectforeground Black show {} state normal tabbing {} tags {} takefocus {} textvariable entry type entry width 20 xscrollcommand {}
+		} frame {
+		} label {anchor center background #AE00B200C300 bitmap {} borderwidth 2 comments {} cursor {} error {- label configuration -} font {interface user,12} foreground #000000000000 height 0 help {} highlightbackground #AE00B200C300 highlightcolor Black highlightthickness 0 image {} item_name sample_label justify center level {} master {} padx 1 pady 1 pathname sample_label relief flat tabbing {} tags {} takefocus 0 text label textvariable {} type label underline -1 width 0 wraplength 0
+		} listbox {background #AE00B200C300 borderwidth 2 comments {} cursor {} error {- listbox configuration -} exportselection 1 font {interface user,12} foreground #000000000000 height 10 help {} highlightbackground #AE00B200C300 highlightcolor Black highlightthickness 1 item_name sample_listbox level {} master {} pathname sample_listbox relief sunken selectbackground #c3c3c3 selectborderwidth 1 selectforeground Black selectmode browse setgrid 0 tabbing {} tags {} takefocus {} type listbox width 20 xscrollcommand {} yscrollcommand {}
+		} menubutton {activebackground #ececec activeforeground Black anchor center background #AE00B200C300 bitmap {} borderwidth 2 comments {} cursor {} direction below disabledforeground #a3a3a3 error {- menubutton configuration -} font {interface user,12} foreground #000000000000 height 0 help {} highlightbackground #AE00B200C300 highlightcolor Black highlightthickness 0 image {} indicatoron 0 item_name sample_menubutton justify center level {} master {} menu {} padx 5 pady 4 pathname sample_menubutton relief flat state normal tabbing {} tags {} takefocus 0 text menubutton textvariable {} type menubutton underline -1 width 0 wraplength 0
+		} message {anchor center aspect 150 background #AE00B200C300 borderwidth 2 comments {} cursor {} error {- message configuration -} font {interface user,12} foreground #000000000000 help {} highlightbackground #AE00B200C300 highlightcolor Black highlightthickness 0 item_name sample_message justify left level {} master {} padx 5 pady 2 pathname sample_message relief flat tabbing {} tags {} takefocus 0 text message textvariable {} type message width 0
+		} radiobutton {activebackground #ececec activeforeground Black anchor center background #AE00B200C300 bitmap {} borderwidth 2 command {} comments {} cursor {} disabledforeground #a3a3a3 error {- radiobutton configuration -} font {interface user,12} foreground #000000000000 height 0 help {} highlightbackground #AE00B200C300 highlightcolor Black highlightthickness 1 image {} indicatoron 1 item_name sample_radiobutton justify center level {} master {} padx 1 pady 1 pathname sample_radiobutton relief flat selectcolor #b03060 selectimage {} state normal tabbing {} tags {} takefocus {} text radiobutton textvariable {} type radiobutton underline -1 value {} variable example_radiobutton width 0 wraplength 0
+		} scale {
+		} scrollbar {
+		} text {
+		}
+	}
+	other panel {}
+	other resize_row {0 1 0 0 2 0 0 0}
+	other type frame
+	other code {proc doNothing {args} {
+}
+
+menu $base.menubutton#1.m
+$base.menubutton#1.m add command -label "Open" -command doNothing
+
+menu $base.menubutton#2.m
+$base.menubutton#2.m add command -label "Undo" -command doNothing
+
+menu $base.menubutton#3.m
+$base.menubutton#3.m add command -label "Build & Test" -command doNothing
+
+menu $base.menubutton#4.m
+$base.menubutton#4.m add command -label "Options..." -command doNothing
+
+menu $base.menubutton#7.m
+$base.menubutton#7.m add command -label "About" -command doNothing
+
+# The exButton.ui example demonstrate that a button
+# can display an image file instead of text.
+
+proc ShowImage {w file} {
+   # Display the image file in the button
+   set iw [image create photo -file $file]
+   $w config -image $iw
+}
+
+
+proc ActivateWidget {w} {
+    for {set x 2} {$x<7} {incr x} {
+	.button#${x} config -relief raised
+    }
+    for {set x 13} {$x<=19} {incr x} {
+	.button#${x} config -relief raised
+    }
+    $w config -relief sunken
+}
+
+proc InitButtons {} {
+    ActivateWidget .button#2
+    ShowImage .button#2 img/1x5.gif
+    ShowImage .button#3 img/z.gif  
+    ShowImage .button#4 img/cross.gif
+    ShowImage .button#5 img/u.gif
+    ShowImage .button#6 img/l.gif
+    ShowImage .button#13 img/hammer.gif
+    ShowImage .button#14 img/stair.gif
+    ShowImage .button#15 img/triangle.gif
+    ShowImage .button#16 img/funky.gif
+    ShowImage .button#17 img/funky1.gif
+    ShowImage .button#18 img/funky2.gif
+    ShowImage .button#19 img/t.gif
+}
+
+InitButtons
+
+.canvas#1 create polygon 25 25 25 50 1 50 1 75 25 75 25 100 50 100 50 75 75 75 75 50 50 50 50 25 -fill #00ff00 -outline #000000
+##.canvas#2 create polygon 25 1 25 25 1 25 1 50 25 50 25 75 50 75 50 50 75 50 75 25 50 25 50 1
+##.canvas#1 create line 1 1 250 1 250 150 1 150 1 1
+
+##.canvas#2 create line 27 3 27 27 3 27 3 53 27 53 27 77 53 77 53 53 77 53 77 27 53 27 53 3
+##.canvas#2 create line 3 3 3 78
+
+##.canvas#1 create line 1 1 249 1 249 149 1 149 1 1
+##.canvas#1 create line 3 3 249 3 249 149 3 149 3 3
+##.canvas#1 create line 4 4 253 4 253 151 4 151 4 4
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+}
+	other min_row {30 2 30 12 30 30 12 30}
+	other master {}
+	other pathname f
+	other resize_column {0 0 0 0}
+	other tags {}
+	other level 0
+	configure background #e9e9e9
+	other min_column {139 30 30 30}
+	other help {}
+	other Colors {black white bisque grey red green blue magenta yellow #AE00B200C300}
+	other comments {}
+	other item_name f
+	other tabbing {}
+Widget button#17
+	geometry row 6
+	other error {}
+	other type button
+	other master {}
+	configure text button#17
+	other pathname button#17
+	other tags {}
+	other level {}
+	other help {}
+	other comments {}
+	geometry column 4
+	configure command {ActivateWidget %W}
+	other tabbing {}
+	other item_name button#17
+Widget button#18
+	geometry row 7
+	other error {}
+	other type button
+	other master {}
+	configure text button#18
+	other pathname button#18
+	other tags {}
+	other level {}
+	other help {}
+	other comments {}
+	geometry column 3
+	configure command {ActivateWidget %W}
+	other tabbing {}
+	other item_name button#18
+Widget canvas#1
+	other focus .widget.form.can.f.canvas#1,background,entry
+	geometry columnspan 3
+	geometry row 2
+	configure height 150
+	other error {}
+	geometry rowspan 3
+	other type canvas
+	configure highlightthickness 0
+	other master {}
+	other pathname canvas#1
+	other tags {}
+	configure width 250
+	other level {}
+	other help {}
+	configure borderwidth 1
+	other comments {}
+	geometry column 2
+	other tabbing {}
+	other item_name canvas#1
+	geometry sticky nesw
+Widget button#19
+	geometry row 7
+	other error {}
+	other type button
+	other master {}
+	configure text button#19
+	other pathname button#19
+	other tags {}
+	other level {}
+	other help {}
+	other comments {}
+	geometry column 4
+	configure command {ActivateWidget %W}
+	other tabbing {}
+	other item_name button#19
+Widget menubutton#1
+	other error {}
+	other tags {}
+	other level {}
+	other help {}
+	other master .frame#1
+	other pathname menubutton#1
+	configure menu m
+	other item_name menubutton#1
+	other tabbing {}
+	geometry row 1
+	other type menubutton
+	configure text File
+	geometry column 1
+	other comments {}
+Widget menubutton#2
+	other error {}
+	other tags {}
+	other level {}
+	other help {}
+	other master .frame#1
+	other pathname menubutton#2
+	configure menu m
+	other tabbing {}
+	other item_name menubutton#2
+	geometry row 1
+	other type menubutton
+	configure text Edit
+	geometry column 2
+	other comments {}
+Widget frame#1
+	other panel {}
+	geometry columnspan 4
+	geometry row 1
+	other resize_row 0
+	other type frame
+	other error {- Frame configuration -}
+	other min_row 30
+	other master {}
+	other pathname frame#1
+	other tags {}
+	other resize_column {1 1 1 1 3 1}
+	other level 1
+	other help {}
+	other min_column {30 30 30 30 30 30}
+	configure borderwidth 1
+	other comments {}
+	geometry column 1
+	configure relief raised
+	other tabbing {}
+	other item_name frame#1
+	geometry sticky ew
+Widget menubutton#3
+	other error {}
+	other tags {}
+	other level {}
+	other help {}
+	other master .frame#1
+	other pathname menubutton#3
+	configure menu m
+	other item_name menubutton#3
+	other tabbing {}
+	geometry row 1
+	other type menubutton
+	configure text Commands
+	geometry column 3
+	other comments {}
+

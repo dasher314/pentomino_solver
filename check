@@ -1,0 +1,43 @@
+#!/usr/bin/env tclsh
+
+set ifid [open [lindex $argv 0]  r]
+
+variable data
+variable datar
+set i 1
+
+while {![eof $ifid]} {
+	gets $ifid newLine
+	set newLine [string trim $newLine]
+
+	if { [string first "Found" $newLine] > -1 } continue
+	if { [string first "Number" $newLine] > -1 } continue
+	if { [string length $newLine] == 0 } continue
+
+
+	append data($i) $newLine
+
+	for {set j 1} {$j<6} {incr j} {
+		gets $ifid newLine
+		set newLine [string trim $newLine]
+		append data($i) $newLine
+	}
+	incr i
+}
+
+## now reverse data
+foreach item [array names data] {
+	for {set char [expr [string length $data($item)] - 1]} {$char>=0} {incr char -1} {
+		append datar($item) [string index $data($item) $char]
+	}
+	lappend solr $datar($item)
+}
+
+#puts $solr
+## now find matches
+foreach item [array names data] {
+
+	if { [lsearch $solr $data($item)] == -1 } {
+	  puts "Solution $item has no match ..."
+	}
+}
