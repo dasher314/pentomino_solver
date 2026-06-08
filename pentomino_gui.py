@@ -530,7 +530,18 @@ class PentominoSolverGUI(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Pentomino Solver")
-        self.setGeometry(100, 100, 1400, 800)
+
+        # Choose startup size from a target square cell size so board tiles
+        # look correct immediately on first render.
+        target_cell_px = 64
+        board_w = (SolverAPI.BOARD_WIDTH * target_cell_px) + 4
+        board_h = (SolverAPI.BOARD_HEIGHT * target_cell_px) + 4
+        side_panels_w = 180 + 360
+        chrome_w = 140
+        chrome_h = 220
+        startup_w = board_w + side_panels_w + chrome_w
+        startup_h = board_h + chrome_h
+        self.setGeometry(100, 100, startup_w, startup_h)
         
         self.api = None
         self.solver_context = None
