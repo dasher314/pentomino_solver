@@ -5,23 +5,34 @@ A PyQt6 graphical interface for the C pentomino solver
 """
 
 import sys
+import os
 import ctypes
 import platform
 from pathlib import Path
-from typing import List
+from typing import List, Optional, Tuple
+from dataclasses import dataclass
 
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QGridLayout, QPushButton, QLabel, QListWidget, QListWidgetItem,
-    QComboBox, QMessageBox, QFrame, QCheckBox, QScrollArea
+    QSpinBox, QComboBox, QMessageBox, QSplitter, QFrame, QSpinBox,
+    QCheckBox, QGroupBox, QScrollArea, QSizePolicy
 )
-from PyQt6.QtCore import Qt, QThread, pyqtSignal
-from PyQt6.QtGui import QColor, QFont
+from PyQt6.QtCore import Qt, QThread, pyqtSignal, QSize, QTimer
+from PyQt6.QtGui import QColor, QPalette, QFont
 
 
 # ============================================================================
 # C API Integration via ctypes
 # ============================================================================
+
+@dataclass
+class SolverSolution:
+    """Python representation of a solution"""
+    board: int
+    shape_pos: List[int]
+    shape_rot: List[int]
+
 
 class SolverAPI:
     """Interface to the C pentomino solver via ctypes"""
@@ -278,11 +289,16 @@ class BoardCell(QLabel):
         self.x = x
         self.y = y
         self.shape_index = -1  # -1 means empty
-        self.setFixedSize(50, 50)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setContentsMargins(0, 0, 0, 0)
         self.set_empty()
+
+    def set_cell_size(self, size: int):
+        """Resize this board cell to a square of the given size"""
+        size = max(8, size)
+        self.setFixedSize(size, size)
     
     def set_empty(self):
         """Set cell to empty"""
@@ -297,7 +313,6 @@ class BoardCell(QLabel):
             color = SolverAPI.SHAPE_COLORS[shape_index]
             text_color = "#111"
             if dimmed:
-                # Robust dimming: strongly desaturate and brighten, independent of source hue.
                 dim_color = QColor(color)
                 hue = dim_color.hsvHue()
                 if hue < 0:
@@ -324,6 +339,8 @@ class BoardWidget(QFrame):
         layout = QGridLayout()
         layout.setSpacing(0)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.grid_layout = layout
         
         for y in range(6):
             row = []
@@ -334,7 +351,28 @@ class BoardWidget(QFrame):
             self.cells.append(row)
         
         self.setLayout(layout)
-        self.setStyleSheet("border: 2px solid #333;")
+        self.setStyleSheet("border: 2px solid #333; background: white;")
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        if self.grid_layout is not None:
+            for x in range(SolverAPI.BOARD_WIDTH):
+                self.grid_layout.setColumnStretch(x, 1)
+            for y in range(SolverAPI.BOARD_HEIGHT):
+                self.grid_layout.setRowStretch(y, 1)
+
+        self._update_cell_sizes()
+
+    def _update_cell_sizes(self):
+        """Keep the grid locked to a square-cell aspect ratio while resizing."""
+        if not self.cells:
+            return
+
+        available_width = max(1, self.contentsRect().width())
+        available_height = max(1, self.contentsRect().height())
+        cell_size = min(available_width // SolverAPI.BOARD_WIDTH, available_height // SolverAPI.BOARD_HEIGHT)
+
+        for row in self.cells:
+            for cell in row:
+                cell.set_cell_size(cell_size)
     
     def clear(self):
         """Clear all cells"""
@@ -354,6 +392,10 @@ class BoardWidget(QFrame):
                 if shape_idx >= 0:
                     dimmed = highlight_shape_index >= 0 and shape_idx != highlight_shape_index
                     self.cells[y][x].set_shape(shape_idx, dimmed=dimmed)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._update_cell_sizes()
 
 
 class ShapePreviewWidget(QFrame):
@@ -511,12 +553,12 @@ class PentominoSolverGUI(QMainWindow):
         self.setCentralWidget(central_widget)
         
         main_layout = QHBoxLayout()
-
+        
         # Left side: Shape palette
         self.shape_palette = ShapePaletteWidget()
         self.shape_palette.shape_selected.connect(self.on_shape_selected)
         main_layout.addWidget(self.shape_palette, 0)
-        
+
         # Center: Board and controls
         center_widget = QWidget()
         center_layout = QVBoxLayout()
@@ -677,12 +719,12 @@ class PentominoSolverGUI(QMainWindow):
         self.btn_stop.setEnabled(False)
         self.single_color_check.setEnabled(True)
         self.label_solution_count.setText(str(count))
-
+        
         if self.solver_thread and self.solver_thread.context:
             self.solver_context = self.solver_thread.context
 
-            self.solutions_list.clear()
             # Load solutions
+            self.solutions_list.clear()
             self.solutions = []
             for i in range(count):
                 sol = self.api.get_solution(self.solver_context, i)
