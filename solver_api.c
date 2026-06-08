@@ -14,6 +14,7 @@
 /* Global state for current solving session */
 static SolverContext *g_current_context = NULL;
 static int g_collecting_solutions = 0;
+static int g_manual_initialized = 0;
 
 /* Local solver state (kept independent from solve.c globals/main) */
 static int g_used_shapes[shapeNum];
@@ -66,13 +67,15 @@ int solver_run(SolverContext *ctx, int use_single_color) {
     ctx->use_single_color = use_single_color;
     ctx->solution_count = 0;
     ctx->stop_requested = 0;
+    g_manual_initialized = 0;
     
     /* Initialize shapes */
     initShapes();
     
     /* Apply single color mode if requested */
     if (use_single_color) {
-        int i, num = 5;
+        int i;
+        unsigned long int num = 5;
         for (i = 0; i < shapeNum; i++) {
             if (SHAPE[i][0] > num) {
                 SHAPE[i][0] = num;
@@ -92,6 +95,126 @@ int solver_run(SolverContext *ctx, int use_single_color) {
     
     g_collecting_solutions = 0;
     return ctx->solution_count;
+}
+
+int solver_run_from_manual(SolverContext *ctx) {
+    if (!ctx) return 0;
+
+    if (!g_manual_initialized || g_current_context != ctx) {
+        if (!solver_manual_reset(ctx, ctx->use_single_color)) {
+            return 0;
+        }
+    }
+
+    g_current_context = ctx;
+    ctx->solution_count = 0;
+    ctx->stop_requested = 0;
+
+    g_collecting_solutions = 1;
+    solve_recursive();
+    g_collecting_solutions = 0;
+
+    return ctx->solution_count;
+}
+
+int solver_manual_reset(SolverContext *ctx, int use_single_color) {
+    if (!ctx) return 0;
+
+    g_current_context = ctx;
+    ctx->use_single_color = use_single_color;
+
+    initShapes();
+
+    if (use_single_color) {
+        int i;
+        unsigned long int num = 5;
+        for (i = 0; i < shapeNum; i++) {
+            if (SHAPE[i][0] > num) {
+                SHAPE[i][0] = num;
+            }
+        }
+        SHAPE[7][0] = 3;
+    }
+
+    init_solver_state();
+    g_manual_initialized = 1;
+    return 1;
+}
+
+int solver_manual_place_shape(SolverContext *ctx, int shape_index, int board_x, int board_y) {
+    int rot;
+    int pos;
+
+    if (!ctx || shape_index < 0 || shape_index >= shapeNum) return 0;
+    if (board_x < 0 || board_x >= SOLVER_BOARD_WIDTH || board_y < 0 || board_y >= SOLVER_BOARD_HEIGHT) return 0;
+
+    if (!g_manual_initialized || g_current_context != ctx) {
+        if (!solver_manual_reset(ctx, ctx->use_single_color)) return 0;
+    }
+
+    /* Keep GUI interaction simple: use primary preview orientation. */
+    rot = 1;
+
+    pos = (board_y * SOLVER_BOARD_WIDTH + board_x) - get_ul_corner(shape_index, rot);
+    return place_shape(shape_index, rot, pos);
+}
+
+int solver_manual_remove_shape(SolverContext *ctx, int shape_index) {
+    int rot;
+    int rotation_count;
+
+    if (!ctx || shape_index < 0 || shape_index >= shapeNum) return 0;
+    if (!g_manual_initialized || g_current_context != ctx) return 0;
+
+    rotation_count = (int)SHAPE[shape_index][0];
+    for (rot = 1; rot < rotation_count; rot++) {
+        int pos = g_shape_pos[shape_index][rot];
+        if (pos >= 0) {
+            return remove_shape(shape_index, rot, pos);
+        }
+    }
+
+    return 0;
+}
+
+SolverBoard solver_manual_get_board(SolverContext *ctx) {
+    if (!ctx) return 0;
+    if (!g_manual_initialized || g_current_context != ctx) return 0;
+    return (SolverBoard)board;
+}
+
+int solver_manual_get_used_shape(SolverContext *ctx, int shape_index) {
+    if (!ctx) return -1;
+    if (!g_manual_initialized || g_current_context != ctx) return -1;
+    if (shape_index < 0 || shape_index >= shapeNum) return -1;
+    return g_used_shapes[shape_index];
+}
+
+int solver_manual_get_shape_pos(SolverContext *ctx, int shape_index, int rot_index) {
+    if (!ctx) return -2;
+    if (!g_manual_initialized || g_current_context != ctx) return -2;
+    if (shape_index < 0 || shape_index >= shapeNum) return -2;
+    if (rot_index < 0 || rot_index >= maxRotNum) return -2;
+    return g_shape_pos[shape_index][rot_index];
+}
+
+int solver_get_globals(SolverContext *ctx, SolverGlobals *out_globals) {
+    int i;
+    int j;
+
+    if (!ctx || !out_globals) return 0;
+    if (g_current_context != ctx) return 0;
+
+    out_globals->board = (SolverBoard)board;
+
+    for (i = 0; i < SOLVER_SHAPE_COUNT; i++) {
+        out_globals->used_shapes[i] = g_used_shapes[i];
+        for (j = 0; j < SOLVER_MAX_ROTATIONS; j++) {
+            out_globals->shape_pos[i][j] = g_shape_pos[i][j];
+        }
+    }
+
+    return 1;
 }
 
 void solver_request_stop(SolverContext *ctx) {
@@ -250,8 +373,9 @@ static void collect_solution(void) {
     for (int i = 0; i < SOLVER_SHAPE_COUNT; i++) {
         int found_rot = -1;
         int found_pos = -1;
+        int rotation_count = (int)SHAPE[i][0];
 
-        for (int rot = 1; rot < SHAPE[i][0]; rot++) {
+        for (int rot = 1; rot < rotation_count; rot++) {
             if (g_shape_pos[i][rot] >= 0) {
                 found_rot = rot;
                 found_pos = g_shape_pos[i][rot];
@@ -392,7 +516,8 @@ static void solve_recursive(void) {
             return;
         }
 
-        for (int next_rot = 1; next_rot < SHAPE[next_shape][0]; next_rot++) {
+        int rotation_count = (int)SHAPE[next_shape][0];
+        for (int next_rot = 1; next_rot < rotation_count; next_rot++) {
             if (g_current_context && g_current_context->stop_requested) {
                 return;
             }
@@ -417,7 +542,7 @@ static int get_shape_rotation_for_solution(const SolverSolution *sol, int shape_
     }
 
     rot = sol->shape_rot[shape_index];
-    if (rot >= 1 && rot < SHAPE[shape_index][0]) {
+    if (rot >= 1 && rot < (int)SHAPE[shape_index][0]) {
         return rot;
     }
 

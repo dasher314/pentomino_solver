@@ -16,6 +16,12 @@ import ctypes
 import platform
 
 
+SHAPE_COUNT = 12
+MAX_ROTATIONS = 9
+BOARD_WIDTH = 10
+BOARD_HEIGHT = 6
+
+
 def load_library():
     """Load the compiled C library"""
     try:
@@ -23,8 +29,9 @@ def load_library():
             lib_name = "pentomino_solver.dll"
         else:
             lib_name = "libpentomino_solver.so" if platform.system() != "Darwin" else "libpentomino_solver.dylib"
-        
-        for path in [lib_name, str(Path(__file__).parent / lib_name)]:
+
+        local_lib = str((Path(__file__).parent / lib_name).resolve())
+        for path in [local_lib, lib_name]:
             try:
                 return ctypes.CDLL(path)
             except OSError:
@@ -54,6 +61,13 @@ def setup_ctypes(lib):
     # Define SolverContext struct
     class SolverContext(ctypes.Structure):
         pass
+
+    class SolverGlobals(ctypes.Structure):
+        _fields_ = [
+            ("board", ctypes.c_ulonglong),
+            ("used_shapes", ctypes.c_int * SHAPE_COUNT),
+            ("shape_pos", (ctypes.c_int * MAX_ROTATIONS) * SHAPE_COUNT),
+        ]
     
     SolverContext._fields_ = [
         ("solution_count", ctypes.c_int),
@@ -81,11 +95,146 @@ def setup_ctypes(lib):
 
     lib.solver_get_solution_cell_shape.restype = ctypes.c_int
     lib.solver_get_solution_cell_shape.argtypes = [ctypes.POINTER(SolverSolution), ctypes.c_int, ctypes.c_int]
+
+    lib.solver_manual_reset.restype = ctypes.c_int
+    lib.solver_manual_reset.argtypes = [ctypes.POINTER(SolverContext), ctypes.c_int]
+
+    lib.solver_manual_place_shape.restype = ctypes.c_int
+    lib.solver_manual_place_shape.argtypes = [ctypes.POINTER(SolverContext), ctypes.c_int, ctypes.c_int, ctypes.c_int]
+
+    lib.solver_manual_remove_shape.restype = ctypes.c_int
+    lib.solver_manual_remove_shape.argtypes = [ctypes.POINTER(SolverContext), ctypes.c_int]
+
+    lib.solver_get_globals.restype = ctypes.c_int
+    lib.solver_get_globals.argtypes = [ctypes.POINTER(SolverContext), ctypes.POINTER(SolverGlobals)]
     
     lib.solver_cleanup.restype = None
     lib.solver_cleanup.argtypes = [ctypes.POINTER(SolverContext)]
     
-    return (SolverContext, SolverSolution)
+    return (SolverContext, SolverSolution, SolverGlobals)
+
+
+def shape_to_index(shape_token):
+    """Accept shape as A-L or 0-11 and return index."""
+    token = shape_token.strip()
+    if token.isdigit():
+        idx = int(token)
+        if 0 <= idx < SHAPE_COUNT:
+            return idx
+        raise ValueError("shape index must be 0..11")
+
+    if len(token) == 1 and token.upper().isalpha():
+        idx = ord(token.upper()) - ord('A')
+        if 0 <= idx < SHAPE_COUNT:
+            return idx
+
+    raise ValueError("shape must be A-L or 0..11")
+
+
+def parse_place_command(cmd):
+    """Parse PLACE as shape,x,y (e.g. A,3,2)."""
+    parts = [p.strip() for p in cmd.split(',')]
+    if len(parts) != 3:
+        raise ValueError("--place expects shape,x,y (example: A,3,2)")
+
+    shape_idx = shape_to_index(parts[0])
+    x = int(parts[1])
+    y = int(parts[2])
+    return shape_idx, x, y
+
+
+def get_globals_snapshot(lib, context, SolverGlobals):
+    snapshot = SolverGlobals()
+    ok = lib.solver_get_globals(context, ctypes.byref(snapshot))
+    if not ok:
+        return None
+
+    used_shapes = [int(snapshot.used_shapes[i]) for i in range(SHAPE_COUNT)]
+    shape_pos = []
+    for i in range(SHAPE_COUNT):
+        shape_pos.append([int(snapshot.shape_pos[i][r]) for r in range(MAX_ROTATIONS)])
+
+    return {
+        "board": int(snapshot.board),
+        "used_shapes": used_shapes,
+        "shape_pos": shape_pos,
+    }
+
+
+def print_globals_snapshot(snapshot):
+    board_val = snapshot["board"]
+    print(f"board = 0x{board_val:016X}")
+
+    print("usedShapes = {" + ", ".join(str(v) for v in snapshot["used_shapes"]) + "}")
+
+    print("shapePos = {")
+    for row in snapshot["shape_pos"]:
+        print("  {" + ", ".join(str(v) for v in row) + "}")
+    print("}")
+
+    print("board bits (10x6):")
+    for y in range(BOARD_HEIGHT):
+        line = []
+        for x in range(BOARD_WIDTH):
+            pos = y * BOARD_WIDTH + x
+            bit = (board_val >> (63 - pos)) & 1
+            line.append(str(bit))
+        print("".join(line))
+
+
+def run_manual_actions(lib, context, SolverGlobals, use_single_color, place_cmds, remove_cmds, dump_globals):
+    if not lib.solver_manual_reset(context, 1 if use_single_color else 0):
+        print("Error: failed to initialize manual board state")
+        return 1
+
+    if place_cmds:
+        for cmd in place_cmds:
+            try:
+                shape_idx, x, y = parse_place_command(cmd)
+            except ValueError as e:
+                print(f"Invalid --place '{cmd}': {e}")
+                return 1
+
+            before = get_globals_snapshot(lib, context, SolverGlobals)
+            if before is None:
+                print("Error: failed to read solver globals before placement")
+                return 1
+
+            if before["used_shapes"][shape_idx] > 0:
+                shape_letter = chr(ord('A') + shape_idx)
+                print(f"Rejecting placement: shape {shape_letter} is already used")
+                continue
+
+            ok = lib.solver_manual_place_shape(context, shape_idx, x, y)
+            shape_letter = chr(ord('A') + shape_idx)
+            if ok:
+                print(f"Placed shape {shape_letter} at ({x},{y})")
+            else:
+                print(f"Could not place shape {shape_letter} at ({x},{y})")
+
+    if remove_cmds:
+        for cmd in remove_cmds:
+            try:
+                shape_idx = shape_to_index(cmd)
+            except ValueError as e:
+                print(f"Invalid --remove '{cmd}': {e}")
+                return 1
+
+            ok = lib.solver_manual_remove_shape(context, shape_idx)
+            shape_letter = chr(ord('A') + shape_idx)
+            if ok:
+                print(f"Removed shape {shape_letter}")
+            else:
+                print(f"Shape {shape_letter} is not present")
+
+    if dump_globals or place_cmds or remove_cmds:
+        snapshot = get_globals_snapshot(lib, context, SolverGlobals)
+        if snapshot is None:
+            print("Error: failed to read solver globals")
+            return 1
+        print_globals_snapshot(snapshot)
+
+    return 0
 
 
 def format_board(lib, solution):
@@ -132,6 +281,23 @@ def main():
         action='store_true',
         help='Verbose output'
     )
+    parser.add_argument(
+        '--place',
+        action='append',
+        default=[],
+        help='Manual placement: shape,x,y (example: --place A,3,2). Can be used multiple times.'
+    )
+    parser.add_argument(
+        '--remove',
+        action='append',
+        default=[],
+        help='Manual removal: shape (A-L or 0-11). Can be used multiple times.'
+    )
+    parser.add_argument(
+        '--dump-globals',
+        action='store_true',
+        help='Print board/usedShapes/shapePos snapshot from solver API globals'
+    )
     
     args = parser.parse_args()
     
@@ -149,7 +315,7 @@ def main():
         print("Error: Could not setup ctypes")
         return 1
     
-    SolverContext, SolverSolution = structs
+    SolverContext, SolverSolution, SolverGlobals = structs
     
     # Create and run solver
     use_single_color = args.mode == 'single'
@@ -163,6 +329,21 @@ def main():
         print("Error: Could not create solver context")
         return 1
     
+    manual_mode = bool(args.place or args.remove or args.dump_globals)
+
+    if manual_mode:
+        result = run_manual_actions(
+            lib,
+            context,
+            SolverGlobals,
+            use_single_color,
+            args.place,
+            args.remove,
+            args.dump_globals,
+        )
+        lib.solver_cleanup(context)
+        return result
+
     start_time = time.time()
     count = lib.solver_run(context, 1 if use_single_color else 0)
     elapsed_time = time.time() - start_time

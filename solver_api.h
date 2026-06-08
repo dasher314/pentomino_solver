@@ -36,6 +36,13 @@ typedef struct {
     int stop_requested;
 } SolverContext;
 
+/* Snapshot of solver global state (board/usedShapes/shapePos) */
+typedef struct {
+    SolverBoard board;
+    int used_shapes[SOLVER_SHAPE_COUNT];
+    int shape_pos[SOLVER_SHAPE_COUNT][SOLVER_MAX_ROTATIONS];
+} SolverGlobals;
+
 /* Function declarations */
 
 /**
@@ -54,6 +61,14 @@ SolverContext* solver_init(void);
 int solver_run(SolverContext *ctx, int use_single_color);
 
 /**
+ * Continue solving from current manual state (board/usedShapes/shapePos)
+ * Parameters:
+ *   ctx: solver context already used for manual placement
+ * Returns: number of solutions found from current partial board state
+ */
+int solver_run_from_manual(SolverContext *ctx);
+
+/**
  * Request that an in-progress solver run stops early
  */
 void solver_request_stop(SolverContext *ctx);
@@ -63,6 +78,61 @@ void solver_request_stop(SolverContext *ctx);
  * Returns: 1 if stop requested, 0 otherwise
  */
 int solver_was_stopped(SolverContext *ctx);
+
+/**
+ * Reset manual board state for interactive placement mode
+ * Parameters:
+ *   ctx: solver context
+ *   use_single_color: 1 for single color mode, 0 for two-color
+ * Returns: 1 on success, 0 on failure
+ */
+int solver_manual_reset(SolverContext *ctx, int use_single_color);
+
+/**
+ * Place a shape using solver placement logic (same checks as solver)
+ * Parameters:
+ *   ctx: solver context
+ *   shape_index: shape id (0-11)
+ *   board_x: target board x (0-9)
+ *   board_y: target board y (0-5)
+ * Returns: 1 if placement succeeds, 0 if invalid/collision
+ */
+int solver_manual_place_shape(SolverContext *ctx, int shape_index, int board_x, int board_y);
+
+/**
+ * Remove a shape from manual board state
+ * Parameters:
+ *   ctx: solver context
+ *   shape_index: shape id (0-11)
+ * Returns: 1 if removed, 0 if not present
+ */
+int solver_manual_remove_shape(SolverContext *ctx, int shape_index);
+
+/**
+ * Get current manual board occupancy bitboard
+ */
+SolverBoard solver_manual_get_board(SolverContext *ctx);
+
+/**
+ * Get usedShapes[shape_index] from manual solver state
+ * Returns: 0/1 for valid index, -1 on invalid state/index
+ */
+int solver_manual_get_used_shape(SolverContext *ctx, int shape_index);
+
+/**
+ * Get shapePos[shape_index][rot_index] from manual solver state
+ * Returns: position value (or -1 when not placed), -2 on invalid state/index
+ */
+int solver_manual_get_shape_pos(SolverContext *ctx, int shape_index, int rot_index);
+
+/**
+ * Snapshot global solver structures for the active context.
+ * Parameters:
+ *   ctx: active solver/manual context
+ *   out_globals: output struct to fill
+ * Returns: 1 on success, 0 on invalid context/output
+ */
+int solver_get_globals(SolverContext *ctx, SolverGlobals *out_globals);
 
 /**
  * Get the number of solutions found
