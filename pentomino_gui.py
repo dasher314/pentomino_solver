@@ -16,10 +16,11 @@ from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QGridLayout, QPushButton, QLabel, QListWidget, QListWidgetItem,
     QSpinBox, QComboBox, QMessageBox, QSplitter, QFrame, QSpinBox,
-    QCheckBox, QGroupBox, QScrollArea, QSizePolicy
+    QCheckBox, QGroupBox, QScrollArea, QSizePolicy, QTabWidget,
+    QTableWidget, QTableWidgetItem, QTextEdit
 )
-from PyQt6.QtCore import Qt, QThread, pyqtSignal, QSize, QTimer
-from PyQt6.QtGui import QColor, QPalette, QFont
+from PyQt6.QtCore import Qt, QThread, pyqtSignal, QSize, QTimer, QMimeData
+from PyQt6.QtGui import QColor, QPalette, QFont, QDrag
 
 
 # ============================================================================
@@ -94,6 +95,8 @@ class SolverAPI:
         self.lib = self._load_library()
         if self.lib is None:
             raise RuntimeError("Failed to load pentomino_solver library")
+
+        self.active_context = None
         
         self._setup_ctypes()
     
@@ -107,8 +110,9 @@ class SolverAPI:
             else:
                 lib_name = "libpentomino_solver.so"
             
-            # Try current directory first, then library paths
-            for path in [lib_name, str(Path(__file__).parent / lib_name)]:
+            # Prefer absolute path in this workspace first to avoid loading stale DLLs from PATH.
+            local_lib = str((Path(__file__).parent / lib_name).resolve())
+            for path in [local_lib, lib_name]:
                 try:
                     return ctypes.CDLL(path)
                 except OSError:
@@ -135,6 +139,13 @@ class SolverAPI:
         
         class SolverContextCTypes(ctypes.Structure):
             pass
+
+        class SolverGlobalsCTypes(ctypes.Structure):
+            _fields_ = [
+                ("board", ctypes.c_ulonglong),
+                ("used_shapes", ctypes.c_int * self.SHAPE_COUNT),
+                ("shape_pos", (ctypes.c_int * self.MAX_ROTATIONS) * self.SHAPE_COUNT),
+            ]
         
         SolverContextCTypes._fields_ = [
             ("solution_count", ctypes.c_int),
@@ -145,6 +156,7 @@ class SolverAPI:
         ]
         
         self.SolverContext = SolverContextCTypes
+        self.SolverGlobals = SolverGlobalsCTypes
         
         # Define function signatures
         self.lib.solver_init.restype = ctypes.POINTER(self.SolverContext)
@@ -152,7 +164,7 @@ class SolverAPI:
         
         self.lib.solver_run.restype = ctypes.c_int
         self.lib.solver_run.argtypes = [ctypes.POINTER(self.SolverContext), ctypes.c_int]
-        
+
         self.lib.solver_get_solution_count.restype = ctypes.c_int
         self.lib.solver_get_solution_count.argtypes = [ctypes.POINTER(self.SolverContext)]
         
@@ -170,6 +182,35 @@ class SolverAPI:
 
         self.lib.solver_was_stopped.restype = ctypes.c_int
         self.lib.solver_was_stopped.argtypes = [ctypes.POINTER(self.SolverContext)]
+
+        self.lib.solver_reset_board_state.restype = ctypes.c_int
+        self.lib.solver_reset_board_state.argtypes = [ctypes.POINTER(self.SolverContext), ctypes.c_int]
+
+        self.lib.solver_place_shape.restype = ctypes.c_int
+        self.lib.solver_place_shape.argtypes = [ctypes.POINTER(self.SolverContext), ctypes.c_int, ctypes.c_int, ctypes.c_int]
+
+        self.lib.solver_remove_shape.restype = ctypes.c_int
+        self.lib.solver_remove_shape.argtypes = [ctypes.POINTER(self.SolverContext), ctypes.c_int]
+
+        self.lib.solver_get_board_state.restype = ctypes.c_ulonglong
+        self.lib.solver_get_board_state.argtypes = [ctypes.POINTER(self.SolverContext)]
+
+        self.lib.solver_get_used_shape_state.restype = ctypes.c_int
+        self.lib.solver_get_used_shape_state.argtypes = [ctypes.POINTER(self.SolverContext), ctypes.c_int]
+
+        self.lib.solver_get_shape_pos_state.restype = ctypes.c_int
+        self.lib.solver_get_shape_pos_state.argtypes = [ctypes.POINTER(self.SolverContext), ctypes.c_int, ctypes.c_int]
+
+        # Neutral aliases used by the Python layer.
+        self._fn_reset_board = self.lib.solver_reset_board_state
+        self._fn_place_shape = self.lib.solver_place_shape
+        self._fn_remove_shape = self.lib.solver_remove_shape
+        self._fn_get_board = self.lib.solver_get_board_state
+        self._fn_get_used_shape = self.lib.solver_get_used_shape_state
+        self._fn_get_shape_pos = self.lib.solver_get_shape_pos_state
+
+        self.lib.solver_get_globals.restype = ctypes.c_int
+        self.lib.solver_get_globals.argtypes = [ctypes.POINTER(self.SolverContext), ctypes.POINTER(self.SolverGlobals)]
         
         self.lib.solver_cleanup.restype = None
         self.lib.solver_cleanup.argtypes = [ctypes.POINTER(self.SolverContext)]
@@ -212,6 +253,81 @@ class SolverAPI:
         if not context:
             return False
         return bool(self.lib.solver_was_stopped(context))
+
+    def _ensure_active_context(self):
+        if not self.active_context:
+            self.active_context = self.create_context()
+        return self.active_context
+
+    def reset_board_state(self, use_single_color: bool):
+        ctx = self._ensure_active_context()
+        if not ctx:
+            return False
+        return bool(self._fn_reset_board(ctx, 1 if use_single_color else 0))
+
+    def place_shape(self, shape_index: int, board_x: int, board_y: int) -> bool:
+        ctx = self._ensure_active_context()
+        if not ctx:
+            return False
+        return bool(self._fn_place_shape(ctx, shape_index, board_x, board_y))
+
+    def remove_shape(self, shape_index: int) -> bool:
+        ctx = self._ensure_active_context()
+        if not ctx:
+            return False
+        return bool(self._fn_remove_shape(ctx, shape_index))
+
+    def get_board(self) -> int:
+        ctx = self._ensure_active_context()
+        if not ctx:
+            return 0
+        return int(self._fn_get_board(ctx))
+
+    def get_used_shapes(self) -> List[int]:
+        ctx = self._ensure_active_context()
+        if not ctx:
+            return [-1] * self.SHAPE_COUNT
+        return [int(self._fn_get_used_shape(ctx, i)) for i in range(self.SHAPE_COUNT)]
+
+    def get_shape_pos_matrix(self) -> List[List[int]]:
+        ctx = self._ensure_active_context()
+        if not ctx:
+            return [[-2 for _ in range(self.MAX_ROTATIONS)] for _ in range(self.SHAPE_COUNT)]
+        matrix = []
+        for shape_idx in range(self.SHAPE_COUNT):
+            row = []
+            for rot_idx in range(self.MAX_ROTATIONS):
+                row.append(int(self._fn_get_shape_pos(ctx, shape_idx, rot_idx)))
+            matrix.append(row)
+        return matrix
+
+    def get_globals_snapshot(self, context=None):
+        """Get board/usedShapes/shapePos snapshot from solver API."""
+        ctx = context if context is not None else self._ensure_active_context()
+        if not ctx:
+            return None
+
+        snapshot = self.SolverGlobals()
+        ok = self.lib.solver_get_globals(ctx, ctypes.byref(snapshot))
+        if not ok:
+            return None
+
+        used_shapes = [int(snapshot.used_shapes[i]) for i in range(self.SHAPE_COUNT)]
+        shape_pos = []
+        for shape_idx in range(self.SHAPE_COUNT):
+            row = [int(snapshot.shape_pos[shape_idx][rot_idx]) for rot_idx in range(self.MAX_ROTATIONS)]
+            shape_pos.append(row)
+
+        return {
+            "board": int(snapshot.board),
+            "used_shapes": used_shapes,
+            "shape_pos": shape_pos,
+        }
+
+    def cleanup_active_context(self):
+        if self.active_context:
+            self.cleanup(self.active_context)
+            self.active_context = None
     
     @staticmethod
     def get_board_cell(board: int, x: int, y: int) -> bool:
@@ -237,9 +353,10 @@ class SolverThread(QThread):
     finished = pyqtSignal(int)        # solution count
     error = pyqtSignal(str)
     
-    def __init__(self, use_single_color=False):
+    def __init__(self, use_single_color=False, initial_context=None):
         super().__init__()
         self.use_single_color = use_single_color
+        self.initial_context = initial_context
         self.api = None
         self.context = None
         self._stop_requested = False
@@ -260,12 +377,14 @@ class SolverThread(QThread):
             if not self.api:
                 self.error.emit("Solver API not initialized")
                 return
-            
-            # Create context and run solver
-            self.context = self.api.create_context()
-            if not self.context:
-                self.error.emit("Failed to create solver context")
-                return
+
+            if self.initial_context is not None:
+                self.context = self.initial_context
+            else:
+                self.context = self.api.create_context()
+                if not self.context:
+                    self.error.emit("Failed to create solver context")
+                    return
 
             if self._stop_requested:
                 self.api.request_stop(self.context)
@@ -283,6 +402,8 @@ class SolverThread(QThread):
 
 class BoardCell(QLabel):
     """A single cell in the pentomino board"""
+
+    shape_dropped = pyqtSignal(int, int, int)
     
     def __init__(self, x: int, y: int):
         super().__init__()
@@ -293,6 +414,7 @@ class BoardCell(QLabel):
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setContentsMargins(0, 0, 0, 0)
+        self.setAcceptDrops(True)
         self.set_empty()
 
     def set_cell_size(self, size: int):
@@ -325,13 +447,50 @@ class BoardCell(QLabel):
         else:
             self.set_empty()
 
+    def dragEnterEvent(self, event):
+        text = event.mimeData().text()
+        if text.startswith("shape:"):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event):
+        text = event.mimeData().text()
+        if text.startswith("shape:"):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event):
+        text = event.mimeData().text()
+        if not text.startswith("shape:"):
+            event.ignore()
+            return
+
+        try:
+            shape_index = int(text.split(":", 1)[1])
+        except ValueError:
+            event.ignore()
+            return
+
+        self.shape_dropped.emit(self.x, self.y, shape_index)
+        event.acceptProposedAction()
+
 
 class BoardWidget(QFrame):
     """10x6 pentomino board display"""
+
+    placement_feedback = pyqtSignal(str)
+    placement_attempted = pyqtSignal()
     
     def __init__(self):
         super().__init__()
         self.cells: List[List[BoardCell]] = []
+        self.current_api = None
+        self.current_solution = None
+        self.current_highlight_shape_index = -1
+        self.placed_overlay = [[-1 for _ in range(SolverAPI.BOARD_WIDTH)] for _ in range(SolverAPI.BOARD_HEIGHT)]
+        self.board_int = 0
         self.init_ui()
     
     def init_ui(self):
@@ -346,6 +505,7 @@ class BoardWidget(QFrame):
             row = []
             for x in range(10):
                 cell = BoardCell(x, y)
+                cell.shape_dropped.connect(self._on_shape_dropped)
                 layout.addWidget(cell, y, x)
                 row.append(cell)
             self.cells.append(row)
@@ -379,19 +539,157 @@ class BoardWidget(QFrame):
         for row in self.cells:
             for cell in row:
                 cell.set_empty()
+
+    def clear_overlay(self):
+        """Remove all dropped shapes from the board overlay."""
+        self.placed_overlay = [[-1 for _ in range(SolverAPI.BOARD_WIDTH)] for _ in range(SolverAPI.BOARD_HEIGHT)]
+        self._recompute_board_integer()
+
+    def get_board_integer(self) -> int:
+        """Return current 64-bit board occupancy integer."""
+        return self.board_int
+
+    def _coord_mask(self, x: int, y: int) -> int:
+        """Map board coordinate to solver bitboard mask (top 60 bits used)."""
+        pos = y * SolverAPI.BOARD_WIDTH + x
+        return 1 << (63 - pos)
+
+    def _recompute_board_integer(self):
+        """Recompute board occupancy integer from solution + manual overlay."""
+        board_value = int(self.current_solution.board) if self.current_solution is not None else 0
+
+        # In solution view, show solver board only. Manual overlay is for manual mode.
+        if self.current_solution is None:
+            for y in range(SolverAPI.BOARD_HEIGHT):
+                for x in range(SolverAPI.BOARD_WIDTH):
+                    if self.placed_overlay[y][x] >= 0:
+                        board_value |= self._coord_mask(x, y)
+
+        self.board_int = board_value
     
     def display_solution(self, api: SolverAPI, solution, highlight_shape_index: int = -1):
         """Display a solution on the board"""
-        self.clear()
-        if not api or not solution:
-            return
+        self.current_api = api
+        self.current_solution = solution
+        self.current_highlight_shape_index = highlight_shape_index
+        self._render()
 
+    def _render(self):
+        self.clear()
+
+        if self.current_api and self.current_solution:
+            for y in range(SolverAPI.BOARD_HEIGHT):
+                for x in range(SolverAPI.BOARD_WIDTH):
+                    shape_idx = self.current_api.get_solution_cell_shape(self.current_solution, x, y)
+                    if shape_idx >= 0:
+                        dimmed = self.current_highlight_shape_index >= 0 and shape_idx != self.current_highlight_shape_index
+                        self.cells[y][x].set_shape(shape_idx, dimmed=dimmed)
+
+        if self.current_solution is None:
+            for y in range(SolverAPI.BOARD_HEIGHT):
+                for x in range(SolverAPI.BOARD_WIDTH):
+                    overlay_shape = self.placed_overlay[y][x]
+                    if overlay_shape >= 0:
+                        dimmed = self.current_highlight_shape_index >= 0 and overlay_shape != self.current_highlight_shape_index
+                        self.cells[y][x].set_shape(overlay_shape, dimmed=dimmed)
+
+        self._recompute_board_integer()
+
+    def _shape_offsets(self, shape_index: int):
+        pattern = SolverAPI.SHAPE_PREVIEWS[shape_index]
+        occupied = []
+        for y in range(5):
+            for x in range(5):
+                if pattern[y][x] == 'X':
+                    occupied.append((x, y))
+
+        if not occupied:
+            return []
+
+        anchor_x, anchor_y = occupied[0]
+        return [(x - anchor_x, y - anchor_y) for x, y in occupied]
+
+    def _can_place_shape(self, shape_index: int, drop_x: int, drop_y: int) -> bool:
+        offsets = self._shape_offsets(shape_index)
+        for dx, dy in offsets:
+            x = drop_x + dx
+            y = drop_y + dy
+            if x < 0 or x >= SolverAPI.BOARD_WIDTH or y < 0 or y >= SolverAPI.BOARD_HEIGHT:
+                return False
+
+            existing = self.placed_overlay[y][x]
+            if existing >= 0 and existing != shape_index:
+                return False
+        return True
+
+    def _clear_shape_from_overlay(self, shape_index: int):
         for y in range(SolverAPI.BOARD_HEIGHT):
             for x in range(SolverAPI.BOARD_WIDTH):
-                shape_idx = api.get_solution_cell_shape(solution, x, y)
-                if shape_idx >= 0:
-                    dimmed = highlight_shape_index >= 0 and shape_idx != highlight_shape_index
-                    self.cells[y][x].set_shape(shape_idx, dimmed=dimmed)
+                if self.placed_overlay[y][x] == shape_index:
+                    self.placed_overlay[y][x] = -1
+
+    def _place_shape(self, shape_index: int, drop_x: int, drop_y: int):
+        placed_cells = []
+        offsets = self._shape_offsets(shape_index)
+        for dx, dy in offsets:
+            x = drop_x + dx
+            y = drop_y + dy
+            self.placed_overlay[y][x] = shape_index
+            placed_cells.append((x, y))
+        return placed_cells
+
+    def remove_shape(self, shape_index: int) -> bool:
+        """Remove one shape from the manual board state."""
+        if shape_index < 0 or shape_index >= SolverAPI.SHAPE_COUNT:
+            self.placement_feedback.emit("Select a valid shape to remove")
+            return False
+
+        if not self.current_api:
+            self.placement_feedback.emit("Solver API not initialized")
+            return False
+
+        removed = self.current_api.remove_shape(shape_index)
+        self._clear_shape_from_overlay(shape_index)
+        self._render()
+        self.board_int = self.current_api.get_board()
+
+        shape_letter = chr(ord('A') + shape_index)
+        if removed:
+            self.placement_feedback.emit(
+                f"Removed shape {shape_letter} (board=0x{self.board_int:016X})"
+            )
+        else:
+            self.placement_feedback.emit(
+                f"Shape {shape_letter} not present on board (board=0x{self.board_int:016X})"
+            )
+        return bool(removed)
+
+    def _on_shape_dropped(self, x: int, y: int, shape_index: int):
+        self.placement_attempted.emit()
+        if not self.current_api:
+            self.placement_feedback.emit("Solver API not initialized")
+            return
+
+        # Required by request: manual placement must execute solver placement logic.
+        if not self.current_api.place_shape(shape_index, x, y):
+            self._render()
+            self.board_int = self.current_api.get_board()
+            self.placement_feedback.emit(f"Cannot place shape here (board=0x{self.board_int:016X})")
+            return
+
+        self._clear_shape_from_overlay(shape_index)
+        if not self._can_place_shape(shape_index, x, y):
+            self._render()
+            self.placement_feedback.emit(f"Cannot place shape here (board=0x{self.board_int:016X})")
+            return
+
+        placed_cells = self._place_shape(shape_index, x, y)
+        coords = ", ".join(f"({cx},{cy})" for cx, cy in sorted(placed_cells, key=lambda p: (p[1], p[0])))
+        self._render()
+        self.board_int = self.current_api.get_board()
+        self.placement_feedback.emit(
+            f"Placed shape {chr(ord('A') + shape_index)} at: {coords} (board=0x{self.board_int:016X})"
+        )
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -462,6 +760,13 @@ class ShapePreviewWidget(QFrame):
 
     def mousePressEvent(self, event):
         self.clicked.emit(self.shape_index)
+        if event.button() == Qt.MouseButton.LeftButton:
+            mime = QMimeData()
+            mime.setText(f"shape:{self.shape_index}")
+            drag = QDrag(self)
+            drag.setMimeData(mime)
+            drag.setPixmap(self.grab())
+            drag.exec(Qt.DropAction.CopyAction)
         super().mousePressEvent(event)
 
 
@@ -549,6 +854,7 @@ class PentominoSolverGUI(QMainWindow):
         self.current_solution_index = 0
         self.solver_thread = None
         self.selected_shape_index = -1
+        self._placement_message_active = False
         
         try:
             self.api = SolverAPI()
@@ -562,7 +868,8 @@ class PentominoSolverGUI(QMainWindow):
         """Initialize the user interface"""
         central_widget = QWidget()
         self.setCentralWidget(central_widget)
-        
+
+        root_layout = QVBoxLayout()
         main_layout = QHBoxLayout()
         
         # Left side: Shape palette
@@ -584,6 +891,8 @@ class PentominoSolverGUI(QMainWindow):
         
         # Board
         self.board_widget = BoardWidget()
+        self.board_widget.placement_feedback.connect(self._show_placement_message)
+        self.board_widget.placement_attempted.connect(self._mark_placement_message_active)
         center_layout.addWidget(self.board_widget, 1)
         
         # Controls
@@ -601,6 +910,10 @@ class PentominoSolverGUI(QMainWindow):
         self.btn_clear = QPushButton("Clear")
         self.btn_clear.clicked.connect(self.on_clear_clicked)
         controls_layout.addWidget(self.btn_clear)
+
+        self.btn_remove_shape = QPushButton("Remove Selected")
+        self.btn_remove_shape.clicked.connect(self.on_remove_selected_shape_clicked)
+        controls_layout.addWidget(self.btn_remove_shape)
         
         self.single_color_check = QCheckBox("Single Color Mode")
         controls_layout.addWidget(self.single_color_check)
@@ -669,10 +982,219 @@ class PentominoSolverGUI(QMainWindow):
         right_widget.setLayout(right_layout)
         main_layout.addWidget(right_widget, 1)
         
-        central_widget.setLayout(main_layout)
+        root_layout.addLayout(main_layout, 1)
+
+        self._build_inspector_panel(root_layout)
+        central_widget.setLayout(root_layout)
+
+        if self.api:
+            self.api.reset_board_state(self.single_color_check.isChecked())
+            self.board_widget.display_solution(self.api, None, self.selected_shape_index)
+        self._refresh_inspector()
         
         # Status bar
         self.statusBar().showMessage("Ready")
+
+    def _mark_placement_message_active(self):
+        self._placement_message_active = True
+
+    def _show_placement_message(self, message: str):
+        self._placement_message_active = True
+        self.statusBar().showMessage(message)
+        self._refresh_inspector()
+
+    def _build_inspector_panel(self, parent_layout: QVBoxLayout):
+        """Create bottom inspector for live runtime state."""
+        inspector_frame = QFrame()
+        inspector_frame.setFrameShape(QFrame.Shape.StyledPanel)
+        inspector_layout = QVBoxLayout()
+        inspector_layout.setContentsMargins(6, 6, 6, 6)
+        inspector_layout.setSpacing(4)
+
+        title = QLabel("Interactive Inspector")
+        title_font = QFont()
+        title_font.setPointSize(11)
+        title_font.setBold(True)
+        title.setFont(title_font)
+        inspector_layout.addWidget(title)
+
+        tabs = QTabWidget()
+
+        variables_tab = QWidget()
+        variables_layout = QVBoxLayout()
+        variables_layout.setContentsMargins(0, 0, 0, 0)
+        self.variables_table = QTableWidget(0, 2)
+        self.variables_table.setHorizontalHeaderLabels(["Variable", "Value"])
+        self.variables_table.verticalHeader().setVisible(False)
+        self.variables_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.variables_table.setAlternatingRowColors(True)
+        self.variables_table.horizontalHeader().setStretchLastSection(True)
+        variables_layout.addWidget(self.variables_table)
+        variables_tab.setLayout(variables_layout)
+        tabs.addTab(variables_tab, "Variables")
+
+        shapes_tab = QWidget()
+        shapes_layout = QVBoxLayout()
+        shapes_layout.setContentsMargins(0, 0, 0, 0)
+        self.shapes_table = QTableWidget(0, 4)
+        self.shapes_table.setHorizontalHeaderLabels(["Shape", "Placed Cells", "Placed", "Selected"])
+        self.shapes_table.verticalHeader().setVisible(False)
+        self.shapes_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.shapes_table.setAlternatingRowColors(True)
+        self.shapes_table.horizontalHeader().setStretchLastSection(True)
+        shapes_layout.addWidget(self.shapes_table)
+        shapes_tab.setLayout(shapes_layout)
+        tabs.addTab(shapes_tab, "Shapes")
+
+        details_tab = QWidget()
+        details_layout = QVBoxLayout()
+        details_layout.setContentsMargins(0, 0, 0, 0)
+        self.details_text = QTextEdit()
+        self.details_text.setReadOnly(True)
+        self.details_text.setMinimumHeight(100)
+        details_layout.addWidget(self.details_text)
+        details_tab.setLayout(details_layout)
+        tabs.addTab(details_tab, "Board Bits")
+
+        solver_state_tab = QWidget()
+        solver_state_layout = QVBoxLayout()
+        solver_state_layout.setContentsMargins(0, 0, 0, 0)
+        self.solver_state_text = QTextEdit()
+        self.solver_state_text.setReadOnly(True)
+        self.solver_state_text.setMinimumHeight(100)
+        solver_state_layout.addWidget(self.solver_state_text)
+        solver_state_tab.setLayout(solver_state_layout)
+        tabs.addTab(solver_state_tab, "Solver Structs")
+
+        inspector_layout.addWidget(tabs)
+
+        controls = QHBoxLayout()
+        self.btn_refresh_inspector = QPushButton("Refresh Inspector")
+        self.btn_refresh_inspector.clicked.connect(self._refresh_inspector)
+        controls.addWidget(self.btn_refresh_inspector)
+        controls.addStretch()
+        inspector_layout.addLayout(controls)
+
+        inspector_frame.setLayout(inspector_layout)
+        inspector_frame.setMinimumHeight(220)
+        inspector_frame.setMaximumHeight(300)
+        parent_layout.addWidget(inspector_frame, 0)
+
+    def _set_table_rows(self, table: QTableWidget, rows):
+        table.setRowCount(len(rows))
+        for row_idx, row_data in enumerate(rows):
+            for col_idx, value in enumerate(row_data):
+                table.setItem(row_idx, col_idx, QTableWidgetItem(str(value)))
+        table.resizeColumnsToContents()
+
+    def _collect_overlay_shape_cells(self):
+        per_shape = {i: [] for i in range(SolverAPI.SHAPE_COUNT)}
+        for y in range(SolverAPI.BOARD_HEIGHT):
+            for x in range(SolverAPI.BOARD_WIDTH):
+                shape_idx = self.board_widget.placed_overlay[y][x]
+                if shape_idx >= 0:
+                    per_shape[shape_idx].append((x, y))
+        return per_shape
+
+    def _refresh_inspector(self):
+        if not hasattr(self, "variables_table"):
+            return
+
+        board_int = self.board_widget.get_board_integer()
+        solution_count = len(self.solutions)
+        selected_letter = "None" if self.selected_shape_index < 0 else chr(ord('A') + self.selected_shape_index)
+
+        var_rows = [
+            ("selected_shape", selected_letter),
+            ("single_color_mode", bool(self.single_color_check.isChecked())),
+            ("solution_count", solution_count),
+            ("current_solution_index", self.current_solution_index),
+            ("board_int_hex", f"0x{board_int:016X}"),
+            ("board_int_dec", board_int),
+            ("solver_context", "set" if self.solver_context else "none"),
+            ("active_context", "set" if (self.api and self.api.active_context) else "none"),
+            ("solver_thread_running", bool(self.solver_thread and self.solver_thread.isRunning())),
+        ]
+        self._set_table_rows(self.variables_table, var_rows)
+
+        overlay = self._collect_overlay_shape_cells()
+        shape_rows = []
+        for shape_idx in range(SolverAPI.SHAPE_COUNT):
+            coords = overlay[shape_idx]
+            letter = chr(ord('A') + shape_idx)
+            coord_text = ", ".join(f"({x},{y})" for x, y in coords[:8])
+            if len(coords) > 8:
+                coord_text += f" ... (+{len(coords) - 8})"
+            shape_rows.append((
+                letter,
+                coord_text if coord_text else "-",
+                "yes" if len(coords) > 0 else "no",
+                "yes" if shape_idx == self.selected_shape_index else "no",
+            ))
+        self._set_table_rows(self.shapes_table, shape_rows)
+
+        bits = f"{board_int:064b}"
+        grouped = " ".join(bits[i:i + 4] for i in range(0, len(bits), 4))
+        board_lines = [
+            "Board Integer (hex): " + f"0x{board_int:016X}",
+            "Board Integer (binary, 64-bit):",
+            grouped,
+            "",
+            "Top 60 bits mapped as 10x6 board:",
+        ]
+        for y in range(SolverAPI.BOARD_HEIGHT):
+            line = []
+            for x in range(SolverAPI.BOARD_WIDTH):
+                pos = y * SolverAPI.BOARD_WIDTH + x
+                bit = (board_int >> (63 - pos)) & 1
+                line.append(str(bit))
+            board_lines.append("".join(line))
+
+        self.details_text.setPlainText("\n".join(board_lines))
+
+        if self.api:
+            globals_snapshot = self.api.get_globals_snapshot()
+        else:
+            globals_snapshot = None
+
+        if globals_snapshot is not None:
+            c_board = globals_snapshot["board"]
+            used_shapes = globals_snapshot["used_shapes"]
+            shape_pos = globals_snapshot["shape_pos"]
+        else:
+            c_board = 0
+            used_shapes = [-1] * SolverAPI.SHAPE_COUNT
+            shape_pos = [[-2 for _ in range(SolverAPI.MAX_ROTATIONS)] for _ in range(SolverAPI.SHAPE_COUNT)]
+
+        c_board_lines = []
+        for y in range(SolverAPI.BOARD_HEIGHT):
+            line = []
+            for x in range(SolverAPI.BOARD_WIDTH):
+                pos = y * SolverAPI.BOARD_WIDTH + x
+                bit = (c_board >> (63 - pos)) & 1
+                line.append(str(bit))
+            c_board_lines.append("".join(line))
+
+        used_shapes_text = "{" + ", ".join(str(v) for v in used_shapes) + "}"
+        shape_pos_rows = []
+        for row in shape_pos:
+            shape_pos_rows.append("  {" + ", ".join(str(v) for v in row) + "}")
+
+        solver_struct_text = [
+            "board (manual solver state)",
+            f"hex: 0x{c_board:016X}",
+            "grid:",
+            *c_board_lines,
+            "",
+            "usedShapes[12]",
+            used_shapes_text,
+            "",
+            "shapePos[12][9]",
+            "{",
+            *shape_pos_rows,
+            "}",
+        ]
+        self.solver_state_text.setPlainText("\n".join(solver_struct_text))
     
     def on_solve_clicked(self):
         """Handle solve button click"""
@@ -683,27 +1205,49 @@ class PentominoSolverGUI(QMainWindow):
         self.btn_solve.setEnabled(False)
         self.btn_stop.setEnabled(True)
         self.single_color_check.setEnabled(False)
+        self._placement_message_active = False
         self.statusBar().showMessage("Solving...")
 
         self._cleanup_solver_context()
-        
+
+        solve_context = None
+        if self.api:
+            active_context = self.api._ensure_active_context()
+            if active_context:
+                state_snapshot = self.api.get_globals_snapshot(active_context)
+                if state_snapshot and any(v > 0 for v in state_snapshot["used_shapes"]):
+                    solve_context = active_context
+
+        if solve_context is not None:
+            self.statusBar().showMessage("Solving from manual board state...")
+
         # Create and start solver thread
-        self.solver_thread = SolverThread(self.single_color_check.isChecked())
+        self.solver_thread = SolverThread(
+            self.single_color_check.isChecked(),
+            initial_context=solve_context,
+        )
         self.solver_thread.set_api(self.api)
         self.solver_thread.finished.connect(self.on_solve_finished)
         self.solver_thread.error.connect(self.on_solve_error)
         self.solver_thread.start()
+        self._refresh_inspector()
     
     def on_stop_clicked(self):
         """Handle stop button click"""
         if self.solver_thread and self.solver_thread.isRunning():
             self.solver_thread.request_stop()
             self.btn_stop.setEnabled(False)
+            self._placement_message_active = False
             self.statusBar().showMessage("Stopping...")
+            self._refresh_inspector()
     
     def on_clear_clicked(self):
         """Handle clear button click"""
         self.board_widget.clear()
+        self.board_widget.clear_overlay()
+        if self.api:
+            self.api.reset_board_state(self.single_color_check.isChecked())
+        self.board_widget.display_solution(self.api, None, self.selected_shape_index)
         self.solutions_list.clear()
         self.solutions = []
         self.selected_shape_index = -1
@@ -718,10 +1262,22 @@ class PentominoSolverGUI(QMainWindow):
         self.btn_stop.setEnabled(False)
         self.btn_solve.setEnabled(True)
         self.single_color_check.setEnabled(True)
+        self._placement_message_active = False
         self.statusBar().showMessage("Ready")
+        self._refresh_inspector()
+
+    def on_remove_selected_shape_clicked(self):
+        """Remove currently selected shape from manual board state."""
+        if self.selected_shape_index < 0:
+            self.statusBar().showMessage("Select a shape first, then click Remove Selected")
+            return
+
+        self.board_widget.remove_shape(self.selected_shape_index)
+        self._refresh_inspector()
     
     def on_solve_finished(self, count):
         """Handle solve completion"""
+        self._placement_message_active = False
         if self.solver_thread and self.solver_thread.context and self.api.was_stopped(self.solver_thread.context):
             self.statusBar().showMessage(f"Stopped. Collected {count} solutions")
         else:
@@ -748,6 +1304,7 @@ class PentominoSolverGUI(QMainWindow):
                 self.current_solution_index = 0
                 self.display_solution(0)
                 self.update_nav_buttons()
+        self._refresh_inspector()
     
     def on_solve_error(self, error_msg):
         """Handle solve error"""
@@ -755,12 +1312,15 @@ class PentominoSolverGUI(QMainWindow):
         self.btn_solve.setEnabled(True)
         self.btn_stop.setEnabled(False)
         self.single_color_check.setEnabled(True)
+        self._placement_message_active = False
         self.statusBar().showMessage("Error occurred")
+        self._refresh_inspector()
     
     def on_solution_selected(self, item):
         """Handle solution selection from list"""
         idx = self.solutions_list.row(item)
         self.display_solution(idx)
+        self._refresh_inspector()
 
     def on_shape_selected(self, shape_index):
         """Handle shape selection from left palette"""
@@ -772,18 +1332,21 @@ class PentominoSolverGUI(QMainWindow):
         self.shape_palette.set_selected_shape(self.selected_shape_index)
         if self.solutions and 0 <= self.current_solution_index < len(self.solutions):
             self.display_solution(self.current_solution_index)
+        self._refresh_inspector()
     
     def on_prev_clicked(self):
         """Handle previous button"""
         if self.current_solution_index > 0:
             self.current_solution_index -= 1
             self.display_solution(self.current_solution_index)
+            self._refresh_inspector()
     
     def on_next_clicked(self):
         """Handle next button"""
         if self.current_solution_index < len(self.solutions) - 1:
             self.current_solution_index += 1
             self.display_solution(self.current_solution_index)
+            self._refresh_inspector()
     
     def on_theme_changed(self, theme):
         """Handle theme change"""
@@ -792,7 +1355,8 @@ class PentominoSolverGUI(QMainWindow):
             self.shape_palette.refresh()
             if self.solutions and 0 <= self.current_solution_index < len(self.solutions):
                 self.display_solution(self.current_solution_index)
-    
+        self._refresh_inspector()
+
     def display_solution(self, index):
         """Display a solution"""
         if 0 <= index < len(self.solutions):
@@ -802,16 +1366,24 @@ class PentominoSolverGUI(QMainWindow):
             self.current_solution_label.setText(f"{index + 1} / {len(self.solutions)}")
             self.solutions_list.setCurrentRow(index)
             self.update_nav_buttons()
+            if not self._placement_message_active:
+                self.statusBar().showMessage(f"Showing solution {index + 1} of {len(self.solutions)}")
+            self._refresh_inspector()
 
     def _cleanup_solver_context(self):
         """Release native solver context, if allocated"""
         if self.api and self.solver_context:
+            if self.api.active_context and ctypes.addressof(self.solver_context.contents) == ctypes.addressof(self.api.active_context.contents):
+                self.solver_context = None
+                return
             self.api.cleanup(self.solver_context)
             self.solver_context = None
 
     def closeEvent(self, event):
         """Ensure native resources are released on window close"""
         self._cleanup_solver_context()
+        if self.api:
+            self.api.cleanup_active_context()
         super().closeEvent(event)
     
     def update_nav_buttons(self):

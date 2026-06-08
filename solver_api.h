@@ -52,7 +52,9 @@ typedef struct {
 SolverContext* solver_init(void);
 
 /**
- * Run the solver to find all pentomino solutions
+ * Run the solver to find all pentomino solutions.
+ * If this context already has manual placements, solving continues from that state;
+ * otherwise solving starts from an empty board.
  * Parameters:
  *   ctx: solver context from solver_init()
  *   use_single_color: 1 for single color mode, 0 for two-color
@@ -61,7 +63,7 @@ SolverContext* solver_init(void);
 int solver_run(SolverContext *ctx, int use_single_color);
 
 /**
- * Continue solving from current manual state (board/usedShapes/shapePos)
+ * Compatibility wrapper around solver_run(ctx, ctx->use_single_color)
  * Parameters:
  *   ctx: solver context already used for manual placement
  * Returns: number of solutions found from current partial board state
@@ -124,6 +126,14 @@ int solver_manual_get_used_shape(SolverContext *ctx, int shape_index);
  * Returns: position value (or -1 when not placed), -2 on invalid state/index
  */
 int solver_manual_get_shape_pos(SolverContext *ctx, int shape_index, int rot_index);
+
+/* Neutral aliases for board-state operations */
+int solver_reset_board_state(SolverContext *ctx, int use_single_color);
+int solver_place_shape(SolverContext *ctx, int shape_index, int board_x, int board_y);
+int solver_remove_shape(SolverContext *ctx, int shape_index);
+SolverBoard solver_get_board_state(SolverContext *ctx);
+int solver_get_used_shape_state(SolverContext *ctx, int shape_index);
+int solver_get_shape_pos_state(SolverContext *ctx, int shape_index, int rot_index);
 
 /**
  * Snapshot global solver structures for the active context.
