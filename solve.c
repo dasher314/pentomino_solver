@@ -1,5 +1,6 @@
 #include <stdlib.h>
 #include <stdio.h>
+#include <unistd.h>
 #include "shapes.h"
 
 int usedShapes[shapeNum];
@@ -143,7 +144,11 @@ int getULCorner(int shape, int rot) {
   return 0;
 }
 
+// Calculates position for a shape at a specified location on the board with a specified orientation. 
+// Takes a shape pattern and aligns it to the board starting at the given position, storing the result in
+// allignedShape. Returns 1 if successful, 0 if the shape goes off the board.
 int padShape(int shape, int rot, int pos, unsigned long long int* allignedShape) {
+  // local vars
   *allignedShape = 0x0000000000000000;
   unsigned long long int bit = 0x8000000000000000;
   unsigned int mask = 0x80000000;
@@ -273,7 +278,7 @@ void runPlacement() {
 }
     
 int main (int argc, char** argv) {
-  printf("Size of long,long %i\n", sizeof(long long int));
+  //printf("Size of long,long %i\n", sizeof(long long int));
 
   // initialize global vars
   solutions=0;
