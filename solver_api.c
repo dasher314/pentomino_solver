@@ -32,6 +32,7 @@ static int get_ul_corner(int shape, int rot);
 static int get_longest_shape_row(int shape, int rot);
 static int pad_shape(int shape, int rot, int pos, unsigned long long int *aligned_shape);
 static int get_shape_rotation_for_solution(const SolverSolution *sol, int shape_index);
+static int place_shape_for_context(SolverContext *ctx, int shape_index, int rot, int board_x, int board_y);
 
 #define BYTE 8
 #define UNSINT (sizeof(unsigned int) * BYTE)
@@ -138,21 +139,7 @@ int solver_manual_reset(SolverContext *ctx, int use_single_color) {
 }
 
 int solver_manual_place_shape(SolverContext *ctx, int shape_index, int board_x, int board_y) {
-    int rot;
-    int pos;
-
-    if (!ctx || shape_index < 0 || shape_index >= shapeNum) return 0;
-    if (board_x < 0 || board_x >= SOLVER_BOARD_WIDTH || board_y < 0 || board_y >= SOLVER_BOARD_HEIGHT) return 0;
-
-    if (!g_manual_initialized || g_current_context != ctx) {
-        if (!solver_manual_reset(ctx, ctx->use_single_color)) return 0;
-    }
-
-    /* Keep GUI interaction simple: use primary preview orientation. */
-    rot = 1;
-
-    pos = (board_y * SOLVER_BOARD_WIDTH + board_x) - get_ul_corner(shape_index, rot);
-    return place_shape(shape_index, rot, pos);
+    return place_shape_for_context(ctx, shape_index, 1, board_x, board_y);
 }
 
 int solver_manual_remove_shape(SolverContext *ctx, int shape_index) {
@@ -202,6 +189,10 @@ int solver_place_shape(SolverContext *ctx, int shape_index, int board_x, int boa
     return solver_manual_place_shape(ctx, shape_index, board_x, board_y);
 }
 
+int solver_place_shape_rot(SolverContext *ctx, int shape_index, int rot_index, int board_x, int board_y) {
+    return place_shape_for_context(ctx, shape_index, rot_index, board_x, board_y);
+}
+
 int solver_remove_shape(SolverContext *ctx, int shape_index) {
     return solver_manual_remove_shape(ctx, shape_index);
 }
@@ -216,6 +207,20 @@ int solver_get_used_shape_state(SolverContext *ctx, int shape_index) {
 
 int solver_get_shape_pos_state(SolverContext *ctx, int shape_index, int rot_index) {
     return solver_manual_get_shape_pos(ctx, shape_index, rot_index);
+}
+
+int solver_get_shape_rotation_count(int shape_index) {
+    if (shape_index < 0 || shape_index >= shapeNum) return 0;
+    if (SHAPE[shape_index][0] <= 1) return 0;
+    return (int)SHAPE[shape_index][0] - 1;
+}
+
+uint32_t solver_get_shape_rotation_bits(int shape_index, int rot_index) {
+    int rotation_count;
+    if (shape_index < 0 || shape_index >= shapeNum) return 0U;
+    rotation_count = (int)SHAPE[shape_index][0];
+    if (rot_index < 1 || rot_index >= rotation_count) return 0U;
+    return (uint32_t)SHAPE[shape_index][rot_index];
 }
 
 int solver_get_globals(SolverContext *ctx, SolverGlobals *out_globals) {
@@ -567,4 +572,22 @@ static int get_shape_rotation_for_solution(const SolverSolution *sol, int shape_
     }
 
     return -1;
+}
+
+static int place_shape_for_context(SolverContext *ctx, int shape_index, int rot, int board_x, int board_y) {
+    int pos;
+    int rotation_count;
+
+    if (!ctx || shape_index < 0 || shape_index >= shapeNum) return 0;
+    if (board_x < 0 || board_x >= SOLVER_BOARD_WIDTH || board_y < 0 || board_y >= SOLVER_BOARD_HEIGHT) return 0;
+
+    if (!g_manual_initialized || g_current_context != ctx) {
+        if (!solver_manual_reset(ctx, ctx->use_single_color)) return 0;
+    }
+
+    rotation_count = (int)SHAPE[shape_index][0];
+    if (rot < 1 || rot >= rotation_count) return 0;
+
+    pos = (board_y * SOLVER_BOARD_WIDTH + board_x) - get_ul_corner(shape_index, rot);
+    return place_shape(shape_index, rot, pos);
 }

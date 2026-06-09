@@ -130,10 +130,13 @@ int solver_manual_get_shape_pos(SolverContext *ctx, int shape_index, int rot_ind
 /* Neutral aliases for board-state operations */
 int solver_reset_board_state(SolverContext *ctx, int use_single_color);
 int solver_place_shape(SolverContext *ctx, int shape_index, int board_x, int board_y);
+int solver_place_shape_rot(SolverContext *ctx, int shape_index, int rot_index, int board_x, int board_y);
 int solver_remove_shape(SolverContext *ctx, int shape_index);
 SolverBoard solver_get_board_state(SolverContext *ctx);
 int solver_get_used_shape_state(SolverContext *ctx, int shape_index);
 int solver_get_shape_pos_state(SolverContext *ctx, int shape_index, int rot_index);
+int solver_get_shape_rotation_count(int shape_index);
+uint32_t solver_get_shape_rotation_bits(int shape_index, int rot_index);
 
 /**
  * Snapshot global solver structures for the active context.
