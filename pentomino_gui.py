@@ -425,7 +425,7 @@ class BoardCell(QLabel):
     def set_empty(self):
         """Set cell to empty"""
         self.shape_index = -1
-        self.setStyleSheet("background-color: white; border: 0; border-radius: 0; margin: 0; padding: 0;")
+        self.setStyleSheet("background-color: white; border: 1px dotted #d7d7d7; border-radius: 0; margin: 0; padding: 0;")
         self.setText("")
     
     def set_shape(self, shape_index: int, dimmed: bool = False):
@@ -841,11 +841,21 @@ class PentominoSolverGUI(QMainWindow):
         target_cell_px = 64
         board_w = (SolverAPI.BOARD_WIDTH * target_cell_px) + 4
         board_h = (SolverAPI.BOARD_HEIGHT * target_cell_px) + 4
+        # Shape palette needs enough vertical room to show all shape previews comfortably.
+        shape_preview_h = 62
+        shape_preview_gap = 6
+        shape_panel_h = (
+            20 +                                 # "Shapes" title
+            12 +                                 # panel top/bottom margins
+            (SolverAPI.SHAPE_COUNT * shape_preview_h) +
+            ((SolverAPI.SHAPE_COUNT - 1) * shape_preview_gap) +
+            60                                   # header/controls breathing room
+        )
         side_panels_w = 180 + 360
         chrome_w = 140
         chrome_h = 220
         startup_w = board_w + side_panels_w + chrome_w
-        startup_h = board_h + chrome_h
+        startup_h = max(board_h + chrome_h, shape_panel_h)
         self.setGeometry(100, 100, startup_w, startup_h)
         
         self.api = None
