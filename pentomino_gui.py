@@ -932,14 +932,16 @@ class PentominoSolverGUI(QMainWindow):
         central_widget = QWidget()
         self.setCentralWidget(central_widget)
 
-        root_layout = QVBoxLayout()
+        root_layout = QHBoxLayout()
+        right_column_layout = QVBoxLayout()
         main_layout = QHBoxLayout()
         
         # Left side: Shape palette
         self.shape_palette = ShapePaletteWidget()
         self.shape_palette.shape_selected.connect(self.on_shape_selected)
         self.shape_palette.shape_rotated.connect(self.on_shape_rotated)
-        main_layout.addWidget(self.shape_palette, 0)
+        self.shape_palette.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
+        root_layout.addWidget(self.shape_palette, 0)
 
         # Center: Board and controls
         center_widget = QWidget()
@@ -1051,9 +1053,10 @@ class PentominoSolverGUI(QMainWindow):
         right_widget.setLayout(right_layout)
         main_layout.addWidget(right_widget, 1)
         
-        root_layout.addLayout(main_layout, 1)
+        right_column_layout.addLayout(main_layout, 1)
 
-        self._build_inspector_panel(root_layout)
+        self._build_inspector_panel(right_column_layout)
+        root_layout.addLayout(right_column_layout, 1)
         central_widget.setLayout(root_layout)
 
         if self.api:
