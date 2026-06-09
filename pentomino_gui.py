@@ -1013,6 +1013,10 @@ class PentominoSolverGUI(QMainWindow):
         self.solutions_list = QListWidget()
         self.solutions_list.itemClicked.connect(self.on_solution_selected)
         right_layout.addWidget(self.solutions_list, 1)
+
+        self.btn_load_to_board = QPushButton("Load to Board")
+        self.btn_load_to_board.clicked.connect(self.on_load_to_board_clicked)
+        right_layout.addWidget(self.btn_load_to_board)
         
         # Navigation controls
         nav_layout = QHBoxLayout()
@@ -1357,6 +1361,93 @@ class PentominoSolverGUI(QMainWindow):
 
         self.board_widget.remove_shape(self.selected_shape_index)
         self._refresh_inspector()
+
+    def on_load_to_board_clicked(self):
+        """Load currently selected solution into manual board starting state."""
+        if not self.api:
+            self.statusBar().showMessage("Solver API not initialized")
+            return
+
+        if not self.solutions:
+            self.statusBar().showMessage("No solutions to load")
+            return
+
+        selected_idx = self.solutions_list.currentRow()
+        if selected_idx < 0:
+            if self.board_widget.current_solution is not None and 0 <= self.current_solution_index < len(self.solutions):
+                selected_idx = self.current_solution_index
+            else:
+                self.statusBar().showMessage("Select a solution first")
+                return
+
+        if selected_idx < 0 or selected_idx >= len(self.solutions):
+            self.statusBar().showMessage("Invalid solution selection")
+            return
+
+        solution = self.solutions[selected_idx]
+        if not self.api.reset_board_state(self.single_color_check.isChecked()):
+            self.statusBar().showMessage("Failed to reset board state")
+            return
+
+        # Recreate placement anchors from stored solution (shape_pos + shape_rot).
+        for shape_index in range(SolverAPI.SHAPE_COUNT):
+            rot_index = int(solution.shape_rot[shape_index])
+            shape_pos = int(solution.shape_pos[shape_index])
+            if rot_index <= 0 or shape_pos < 0:
+                continue
+
+            cells = self.api.get_shape_rotation_cells(shape_index, rot_index)
+            if not cells:
+                self.statusBar().showMessage(f"Failed loading shape {chr(ord('A') + shape_index)}")
+                return
+
+            anchor_x, anchor_y = cells[0]
+            ul_corner = (anchor_y * 5) + anchor_x
+            board_linear = shape_pos + ul_corner
+            board_x = board_linear % SolverAPI.BOARD_WIDTH
+            board_y = board_linear // SolverAPI.BOARD_WIDTH
+
+            if board_y < 0 or board_y >= SolverAPI.BOARD_HEIGHT:
+                self.statusBar().showMessage(f"Invalid board coordinates for shape {chr(ord('A') + shape_index)}")
+                return
+
+            if not self.api.place_shape(shape_index, board_x, board_y, rot_index):
+                self.statusBar().showMessage(f"Failed to place shape {chr(ord('A') + shape_index)} from solution")
+                return
+
+        self.board_widget.clear_overlay()
+        globals_snapshot = self.api.get_globals_snapshot()
+        shape_pos_matrix = globals_snapshot["shape_pos"] if globals_snapshot else self.api.get_shape_pos_matrix()
+
+        for shape_index in range(SolverAPI.SHAPE_COUNT):
+            rot_index = -1
+            for r in range(1, SolverAPI.MAX_ROTATIONS):
+                if shape_pos_matrix[shape_index][r] >= 0:
+                    rot_index = r
+                    break
+
+            if rot_index < 0:
+                continue
+
+            cells = self.api.get_shape_rotation_cells(shape_index, rot_index)
+            if not cells:
+                continue
+
+            anchor_x, anchor_y = cells[0]
+            ul_corner = (anchor_y * 5) + anchor_x
+            board_linear = int(shape_pos_matrix[shape_index][rot_index]) + ul_corner
+            board_x = board_linear % SolverAPI.BOARD_WIDTH
+            board_y = board_linear // SolverAPI.BOARD_WIDTH
+
+            self.board_widget._clear_shape_from_overlay(shape_index)
+            self.board_widget._place_shape(shape_index, rot_index, board_x, board_y)
+
+        self.board_widget.display_solution(self.api, None, self.selected_shape_index)
+        self.solutions_list.clearSelection()
+        self.current_solution_label.setText("Manual board")
+        self.statusBar().showMessage(f"Loaded solution {selected_idx + 1} to manual board")
+        self._placement_message_active = True
+        self._refresh_inspector()
     
     def on_solve_finished(self, count):
         """Handle solve completion"""
@@ -1402,6 +1493,20 @@ class PentominoSolverGUI(QMainWindow):
     def on_solution_selected(self, item):
         """Handle solution selection from list"""
         idx = self.solutions_list.row(item)
+
+        # Toggle behavior: clicking the currently shown solution returns to manual board view.
+        if (
+            idx == self.current_solution_index
+            and self.board_widget.current_solution is not None
+        ):
+            self.board_widget.display_solution(self.api, None, self.selected_shape_index)
+            self.solutions_list.clearSelection()
+            self.current_solution_label.setText("Manual board")
+            if not self._placement_message_active:
+                self.statusBar().showMessage("Returned to manual board view")
+            self._refresh_inspector()
+            return
+
         self.display_solution(idx)
         self._refresh_inspector()
 
@@ -1413,8 +1518,14 @@ class PentominoSolverGUI(QMainWindow):
             self.selected_shape_index = shape_index
 
         self.shape_palette.set_selected_shape(self.selected_shape_index)
-        if self.solutions and 0 <= self.current_solution_index < len(self.solutions):
+        if (
+            self.board_widget.current_solution is not None
+            and self.solutions
+            and 0 <= self.current_solution_index < len(self.solutions)
+        ):
             self.display_solution(self.current_solution_index)
+        else:
+            self.board_widget.display_solution(self.api, None, self.selected_shape_index)
         self._refresh_inspector()
 
     def on_shape_rotated(self, shape_index):
@@ -1456,8 +1567,14 @@ class PentominoSolverGUI(QMainWindow):
         if theme in SolverAPI.THEMES:
             SolverAPI.SHAPE_COLORS = SolverAPI.THEMES[theme]
             self.shape_palette.refresh()
-            if self.solutions and 0 <= self.current_solution_index < len(self.solutions):
+            if (
+                self.board_widget.current_solution is not None
+                and self.solutions
+                and 0 <= self.current_solution_index < len(self.solutions)
+            ):
                 self.display_solution(self.current_solution_index)
+            else:
+                self.board_widget.display_solution(self.api, None, self.selected_shape_index)
         self._refresh_inspector()
 
     def display_solution(self, index):
