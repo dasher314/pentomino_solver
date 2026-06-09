@@ -577,6 +577,8 @@ static int get_shape_rotation_for_solution(const SolverSolution *sol, int shape_
 static int place_shape_for_context(SolverContext *ctx, int shape_index, int rot, int board_x, int board_y) {
     int pos;
     int rotation_count;
+    int old_rot = -1;
+    int old_pos = -1;
 
     if (!ctx || shape_index < 0 || shape_index >= shapeNum) return 0;
     if (board_x < 0 || board_x >= SOLVER_BOARD_WIDTH || board_y < 0 || board_y >= SOLVER_BOARD_HEIGHT) return 0;
@@ -589,5 +591,38 @@ static int place_shape_for_context(SolverContext *ctx, int shape_index, int rot,
     if (rot < 1 || rot >= rotation_count) return 0;
 
     pos = (board_y * SOLVER_BOARD_WIDTH + board_x) - get_ul_corner(shape_index, rot);
+
+    /* In manual mode, placing an already-used shape should move it. */
+    if (g_used_shapes[shape_index]) {
+        int r;
+        for (r = 1; r < rotation_count; r++) {
+            if (g_shape_pos[shape_index][r] >= 0) {
+                old_rot = r;
+                old_pos = g_shape_pos[shape_index][r];
+                break;
+            }
+        }
+
+        if (old_rot < 0 || old_pos < 0) {
+            return 0;
+        }
+
+        if (old_rot == rot && old_pos == pos) {
+            return 1;
+        }
+
+        if (!remove_shape(shape_index, old_rot, old_pos)) {
+            return 0;
+        }
+
+        if (place_shape(shape_index, rot, pos)) {
+            return 1;
+        }
+
+        /* Restore previous placement if move target is invalid. */
+        (void)place_shape(shape_index, old_rot, old_pos);
+        return 0;
+    }
+
     return place_shape(shape_index, rot, pos);
 }

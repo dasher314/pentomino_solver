@@ -899,21 +899,14 @@ class PentominoSolverGUI(QMainWindow):
         target_cell_px = 64
         board_w = (SolverAPI.BOARD_WIDTH * target_cell_px) + 4
         board_h = (SolverAPI.BOARD_HEIGHT * target_cell_px) + 4
-        # Shape palette needs enough vertical room to show all shape previews comfortably.
-        shape_preview_h = 62
-        shape_preview_gap = 6
-        shape_panel_h = (
-            20 +                                 # "Shapes" title
-            12 +                                 # panel top/bottom margins
-            (SolverAPI.SHAPE_COUNT * shape_preview_h) +
-            ((SolverAPI.SHAPE_COUNT - 1) * shape_preview_gap) +
-            60                                   # header/controls breathing room
-        )
+        self.startup_board_w = board_w
+        self.startup_board_h = board_h
+        # Keep startup height board-first; shape palette uses scrolling.
         side_panels_w = 180 + 360
         chrome_w = 140
         chrome_h = 220
         startup_w = board_w + side_panels_w + chrome_w
-        startup_h = max(board_h + chrome_h, shape_panel_h)
+        startup_h = board_h + chrome_h
         self.setGeometry(100, 100, startup_w, startup_h)
         
         self.api = None
@@ -962,6 +955,7 @@ class PentominoSolverGUI(QMainWindow):
         
         # Board
         self.board_widget = BoardWidget()
+        self.board_widget.setFixedSize(self.startup_board_w, self.startup_board_h)
         self.board_widget.placement_feedback.connect(self._show_placement_message)
         self.board_widget.placement_attempted.connect(self._mark_placement_message_active)
         center_layout.addWidget(self.board_widget, 1)
