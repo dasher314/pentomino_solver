@@ -189,6 +189,9 @@ class SolverAPI:
         self.lib.solver_place_shape.restype = ctypes.c_int
         self.lib.solver_place_shape.argtypes = [ctypes.POINTER(self.SolverContext), ctypes.c_int, ctypes.c_int, ctypes.c_int]
 
+        self.lib.solver_place_shape_rot.restype = ctypes.c_int
+        self.lib.solver_place_shape_rot.argtypes = [ctypes.POINTER(self.SolverContext), ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int]
+
         self.lib.solver_remove_shape.restype = ctypes.c_int
         self.lib.solver_remove_shape.argtypes = [ctypes.POINTER(self.SolverContext), ctypes.c_int]
 
@@ -201,9 +204,16 @@ class SolverAPI:
         self.lib.solver_get_shape_pos_state.restype = ctypes.c_int
         self.lib.solver_get_shape_pos_state.argtypes = [ctypes.POINTER(self.SolverContext), ctypes.c_int, ctypes.c_int]
 
+        self.lib.solver_get_shape_rotation_count.restype = ctypes.c_int
+        self.lib.solver_get_shape_rotation_count.argtypes = [ctypes.c_int]
+
+        self.lib.solver_get_shape_rotation_bits.restype = ctypes.c_uint
+        self.lib.solver_get_shape_rotation_bits.argtypes = [ctypes.c_int, ctypes.c_int]
+
         # Neutral aliases used by the Python layer.
         self._fn_reset_board = self.lib.solver_reset_board_state
         self._fn_place_shape = self.lib.solver_place_shape
+        self._fn_place_shape_rot = self.lib.solver_place_shape_rot
         self._fn_remove_shape = self.lib.solver_remove_shape
         self._fn_get_board = self.lib.solver_get_board_state
         self._fn_get_used_shape = self.lib.solver_get_used_shape_state
@@ -265,11 +275,11 @@ class SolverAPI:
             return False
         return bool(self._fn_reset_board(ctx, 1 if use_single_color else 0))
 
-    def place_shape(self, shape_index: int, board_x: int, board_y: int) -> bool:
+    def place_shape(self, shape_index: int, board_x: int, board_y: int, rot_index: int = 1) -> bool:
         ctx = self._ensure_active_context()
         if not ctx:
             return False
-        return bool(self._fn_place_shape(ctx, shape_index, board_x, board_y))
+        return bool(self._fn_place_shape_rot(ctx, shape_index, rot_index, board_x, board_y))
 
     def remove_shape(self, shape_index: int) -> bool:
         ctx = self._ensure_active_context()
@@ -300,6 +310,25 @@ class SolverAPI:
                 row.append(int(self._fn_get_shape_pos(ctx, shape_idx, rot_idx)))
             matrix.append(row)
         return matrix
+
+    def get_shape_rotation_count(self, shape_index: int) -> int:
+        count = int(self.lib.solver_get_shape_rotation_count(shape_index))
+        return max(1, count)
+
+    def get_shape_rotation_cells(self, shape_index: int, rot_index: int) -> List[Tuple[int, int]]:
+        bits = int(self.lib.solver_get_shape_rotation_bits(shape_index, rot_index))
+        if bits == 0:
+            return []
+
+        mask = 0x80000000
+        cells = []
+        for k in range(25):
+            if bits & mask:
+                x = k % 5
+                y = k // 5
+                cells.append((x, y))
+            mask >>= 1
+        return cells
 
     def get_globals_snapshot(self, context=None):
         """Get board/usedShapes/shapePos snapshot from solver API."""
@@ -403,7 +432,7 @@ class SolverThread(QThread):
 class BoardCell(QLabel):
     """A single cell in the pentomino board"""
 
-    shape_dropped = pyqtSignal(int, int, int)
+    shape_dropped = pyqtSignal(int, int, int, int)
     
     def __init__(self, x: int, y: int):
         super().__init__()
@@ -468,12 +497,14 @@ class BoardCell(QLabel):
             return
 
         try:
-            shape_index = int(text.split(":", 1)[1])
-        except ValueError:
+            parts = text.split(":")
+            shape_index = int(parts[1])
+            rot_index = int(parts[2]) if len(parts) >= 3 else 1
+        except (ValueError, IndexError):
             event.ignore()
             return
 
-        self.shape_dropped.emit(self.x, self.y, shape_index)
+        self.shape_dropped.emit(self.x, self.y, shape_index, rot_index)
         event.acceptProposedAction()
 
 
@@ -595,13 +626,18 @@ class BoardWidget(QFrame):
 
         self._recompute_board_integer()
 
-    def _shape_offsets(self, shape_index: int):
-        pattern = SolverAPI.SHAPE_PREVIEWS[shape_index]
+    def _shape_offsets(self, shape_index: int, rot_index: int = 1):
         occupied = []
-        for y in range(5):
-            for x in range(5):
-                if pattern[y][x] == 'X':
-                    occupied.append((x, y))
+
+        if self.current_api is not None:
+            occupied = self.current_api.get_shape_rotation_cells(shape_index, rot_index)
+
+        if not occupied:
+            pattern = SolverAPI.SHAPE_PREVIEWS[shape_index]
+            for y in range(5):
+                for x in range(5):
+                    if pattern[y][x] == 'X':
+                        occupied.append((x, y))
 
         if not occupied:
             return []
@@ -609,8 +645,8 @@ class BoardWidget(QFrame):
         anchor_x, anchor_y = occupied[0]
         return [(x - anchor_x, y - anchor_y) for x, y in occupied]
 
-    def _can_place_shape(self, shape_index: int, drop_x: int, drop_y: int) -> bool:
-        offsets = self._shape_offsets(shape_index)
+    def _can_place_shape(self, shape_index: int, rot_index: int, drop_x: int, drop_y: int) -> bool:
+        offsets = self._shape_offsets(shape_index, rot_index)
         for dx, dy in offsets:
             x = drop_x + dx
             y = drop_y + dy
@@ -628,9 +664,9 @@ class BoardWidget(QFrame):
                 if self.placed_overlay[y][x] == shape_index:
                     self.placed_overlay[y][x] = -1
 
-    def _place_shape(self, shape_index: int, drop_x: int, drop_y: int):
+    def _place_shape(self, shape_index: int, rot_index: int, drop_x: int, drop_y: int):
         placed_cells = []
-        offsets = self._shape_offsets(shape_index)
+        offsets = self._shape_offsets(shape_index, rot_index)
         for dx, dy in offsets:
             x = drop_x + dx
             y = drop_y + dy
@@ -664,31 +700,31 @@ class BoardWidget(QFrame):
             )
         return bool(removed)
 
-    def _on_shape_dropped(self, x: int, y: int, shape_index: int):
+    def _on_shape_dropped(self, x: int, y: int, shape_index: int, rot_index: int):
         self.placement_attempted.emit()
         if not self.current_api:
             self.placement_feedback.emit("Solver API not initialized")
             return
 
         # Required by request: manual placement must execute solver placement logic.
-        if not self.current_api.place_shape(shape_index, x, y):
+        if not self.current_api.place_shape(shape_index, x, y, rot_index):
             self._render()
             self.board_int = self.current_api.get_board()
             self.placement_feedback.emit(f"Cannot place shape here (board=0x{self.board_int:016X})")
             return
 
         self._clear_shape_from_overlay(shape_index)
-        if not self._can_place_shape(shape_index, x, y):
+        if not self._can_place_shape(shape_index, rot_index, x, y):
             self._render()
             self.placement_feedback.emit(f"Cannot place shape here (board=0x{self.board_int:016X})")
             return
 
-        placed_cells = self._place_shape(shape_index, x, y)
+        placed_cells = self._place_shape(shape_index, rot_index, x, y)
         coords = ", ".join(f"({cx},{cy})" for cx, cy in sorted(placed_cells, key=lambda p: (p[1], p[0])))
         self._render()
         self.board_int = self.current_api.get_board()
         self.placement_feedback.emit(
-            f"Placed shape {chr(ord('A') + shape_index)} at: {coords} (board=0x{self.board_int:016X})"
+            f"Placed shape {chr(ord('A') + shape_index)} r{rot_index} at: {coords} (board=0x{self.board_int:016X})"
         )
 
     def resizeEvent(self, event):
@@ -700,11 +736,14 @@ class ShapePreviewWidget(QFrame):
     """Mini 5x5 preview for one shape in the side palette"""
 
     clicked = pyqtSignal(int)
+    rotate_requested = pyqtSignal(int)
 
     def __init__(self, shape_index: int):
         super().__init__()
         self.shape_index = shape_index
         self.preview_cells: List[QLabel] = []
+        self.occupied_cells: List[Tuple[int, int]] = []
+        self.rotation_index = 1
         self._build_ui()
 
     def _build_ui(self):
@@ -738,19 +777,30 @@ class ShapePreviewWidget(QFrame):
 
     def apply_theme(self):
         color = SolverAPI.SHAPE_COLORS[self.shape_index].name()
-        pattern = SolverAPI.SHAPE_PREVIEWS[self.shape_index]
 
         self.letter_label.setStyleSheet(f"font-weight: bold; color: {color};")
+
+        occupied = set(self.occupied_cells)
+        if not occupied:
+            pattern = SolverAPI.SHAPE_PREVIEWS[self.shape_index]
+            for y in range(5):
+                for x in range(5):
+                    if pattern[y][x] == 'X':
+                        occupied.add((x, y))
 
         idx = 0
         for y in range(5):
             for x in range(5):
-                occupied = pattern[y][x] == 'X'
-                if occupied:
+                if (x, y) in occupied:
                     self.preview_cells[idx].setStyleSheet(f"background-color: {color}; border: 0;")
                 else:
                     self.preview_cells[idx].setStyleSheet("background-color: #ffffff; border: 0;")
                 idx += 1
+
+    def set_rotation_preview(self, rot_index: int, occupied_cells: List[Tuple[int, int]]):
+        self.rotation_index = rot_index
+        self.occupied_cells = occupied_cells or []
+        self.apply_theme()
 
     def set_selected(self, selected: bool):
         if selected:
@@ -760,9 +810,11 @@ class ShapePreviewWidget(QFrame):
 
     def mousePressEvent(self, event):
         self.clicked.emit(self.shape_index)
-        if event.button() == Qt.MouseButton.LeftButton:
+        if event.button() == Qt.MouseButton.RightButton:
+            self.rotate_requested.emit(self.shape_index)
+        elif event.button() == Qt.MouseButton.LeftButton:
             mime = QMimeData()
-            mime.setText(f"shape:{self.shape_index}")
+            mime.setText(f"shape:{self.shape_index}:{self.rotation_index}")
             drag = QDrag(self)
             drag.setMimeData(mime)
             drag.setPixmap(self.grab())
@@ -774,6 +826,7 @@ class ShapePaletteWidget(QFrame):
     """Vertical palette with all available shapes"""
 
     shape_selected = pyqtSignal(int)
+    shape_rotated = pyqtSignal(int)
 
     def __init__(self):
         super().__init__()
@@ -801,6 +854,7 @@ class ShapePaletteWidget(QFrame):
             preview = ShapePreviewWidget(shape_index)
             preview.apply_theme()
             preview.clicked.connect(self.shape_selected.emit)
+            preview.rotate_requested.connect(self.shape_rotated.emit)
             self.preview_widgets.append(preview)
             stack.addWidget(preview)
 
@@ -823,6 +877,10 @@ class ShapePaletteWidget(QFrame):
     def set_selected_shape(self, shape_index: int):
         for preview in self.preview_widgets:
             preview.set_selected(preview.shape_index == shape_index)
+
+    def set_shape_rotation_preview(self, shape_index: int, rot_index: int, occupied_cells: List[Tuple[int, int]]):
+        if 0 <= shape_index < len(self.preview_widgets):
+            self.preview_widgets[shape_index].set_rotation_preview(rot_index, occupied_cells)
 
 
 # ============================================================================
@@ -864,6 +922,8 @@ class PentominoSolverGUI(QMainWindow):
         self.current_solution_index = 0
         self.solver_thread = None
         self.selected_shape_index = -1
+        self.shape_rotation_indices = [1 for _ in range(SolverAPI.SHAPE_COUNT)]
+        self.shape_rotation_counts = [1 for _ in range(SolverAPI.SHAPE_COUNT)]
         self._placement_message_active = False
         
         try:
@@ -885,6 +945,7 @@ class PentominoSolverGUI(QMainWindow):
         # Left side: Shape palette
         self.shape_palette = ShapePaletteWidget()
         self.shape_palette.shape_selected.connect(self.on_shape_selected)
+        self.shape_palette.shape_rotated.connect(self.on_shape_rotated)
         main_layout.addWidget(self.shape_palette, 0)
 
         # Center: Board and controls
@@ -999,6 +1060,7 @@ class PentominoSolverGUI(QMainWindow):
 
         if self.api:
             self.api.reset_board_state(self.single_color_check.isChecked())
+            self._sync_shape_rotation_previews()
             self.board_widget.display_solution(self.api, None, self.selected_shape_index)
         self._refresh_inspector()
         
@@ -1012,6 +1074,22 @@ class PentominoSolverGUI(QMainWindow):
         self._placement_message_active = True
         self.statusBar().showMessage(message)
         self._refresh_inspector()
+
+    def _sync_shape_rotation_previews(self):
+        if not self.api:
+            return
+
+        for shape_index in range(SolverAPI.SHAPE_COUNT):
+            count = max(1, self.api.get_shape_rotation_count(shape_index))
+            current = self.shape_rotation_indices[shape_index]
+            if current < 1 or current > count:
+                current = 1
+
+            self.shape_rotation_counts[shape_index] = count
+            self.shape_rotation_indices[shape_index] = current
+
+            cells = self.api.get_shape_rotation_cells(shape_index, current)
+            self.shape_palette.set_shape_rotation_preview(shape_index, current, cells)
 
     def _build_inspector_panel(self, parent_layout: QVBoxLayout):
         """Create bottom inspector for live runtime state."""
@@ -1257,6 +1335,7 @@ class PentominoSolverGUI(QMainWindow):
         self.board_widget.clear_overlay()
         if self.api:
             self.api.reset_board_state(self.single_color_check.isChecked())
+            self._sync_shape_rotation_previews()
         self.board_widget.display_solution(self.api, None, self.selected_shape_index)
         self.solutions_list.clear()
         self.solutions = []
@@ -1342,6 +1421,26 @@ class PentominoSolverGUI(QMainWindow):
         self.shape_palette.set_selected_shape(self.selected_shape_index)
         if self.solutions and 0 <= self.current_solution_index < len(self.solutions):
             self.display_solution(self.current_solution_index)
+        self._refresh_inspector()
+
+    def on_shape_rotated(self, shape_index):
+        """Cycle selected shape rotation used for drag/drop placement."""
+        if not self.api or shape_index < 0 or shape_index >= SolverAPI.SHAPE_COUNT:
+            return
+
+        count = max(1, self.api.get_shape_rotation_count(shape_index))
+        current = self.shape_rotation_indices[shape_index]
+        next_rot = current + 1
+        if next_rot > count:
+            next_rot = 1
+
+        self.shape_rotation_counts[shape_index] = count
+        self.shape_rotation_indices[shape_index] = next_rot
+        cells = self.api.get_shape_rotation_cells(shape_index, next_rot)
+        self.shape_palette.set_shape_rotation_preview(shape_index, next_rot, cells)
+
+        shape_letter = chr(ord('A') + shape_index)
+        self.statusBar().showMessage(f"Shape {shape_letter} rotation set to r{next_rot}/{count}")
         self._refresh_inspector()
     
     def on_prev_clicked(self):
